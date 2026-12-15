@@ -18,11 +18,22 @@
   }
 
   function clamp(v, lo, hi) {
+    if (!Number.isFinite(v)) return lo;
     return v < lo ? lo : v > hi ? hi : v;
   }
 
+  function finiteOr(v, fallback) {
+    return (typeof v === 'number' && Number.isFinite(v)) ? v : fallback;
+  }
+
   function v3Norm(out, x, y, z) {
-    const len = Math.hypot(x, y, z) || 1;
+    const len = Math.hypot(x, y, z);
+    if (!(len > 1e-6) || !Number.isFinite(len)) {
+      out[0] = 0;
+      out[1] = 1;
+      out[2] = 0;
+      return out;
+    }
     out[0] = x / len;
     out[1] = y / len;
     out[2] = z / len;
@@ -44,50 +55,84 @@
   }
 
   function mat4Perspective(out, fovyRad, aspect, near, far) {
-    const f = 1.0 / Math.tan(fovyRad * 0.5);
-    const invRange = 1.0 / (near - far);
+    const safeFov = clamp(finiteOr(fovyRad, 0.95), 0.10, 2.45);
+    const safeAspect = clamp(finiteOr(aspect, 1.777), 0.05, 20.0);
+    const safeNear = clamp(finiteOr(near, 0.15), 0.02, 10.0);
+    const safeFar = Math.max(safeNear + 10.0, finiteOr(far, 4800.0));
+    const f = 1.0 / Math.tan(safeFov * 0.5);
+    const invRange = 1.0 / (safeNear - safeFar);
     out.fill(0);
-    out[0] = f / Math.max(aspect, 0.01);
+    out[0] = f / safeAspect;
     out[5] = f;
-    out[10] = (far + near) * invRange;
+    out[10] = (safeFar + safeNear) * invRange;
     out[11] = -1.0;
-    out[14] = 2.0 * far * near * invRange;
+    out[14] = 2.0 * safeFar * safeNear * invRange;
     return out;
   }
 
   function mat4Ortho(out, l, r, b, t, n, f) {
     out.fill(0);
-    out[0] = 2.0 / (r - l);
-    out[5] = 2.0 / (t - b);
-    out[10] = -2.0 / (f - n);
-    out[12] = -(r + l) / (r - l);
-    out[13] = -(t + b) / (t - b);
-    out[14] = -(f + n) / (f - n);
+    const dx = finiteOr(r - l, 2.0);
+    const dy = finiteOr(t - b, 2.0);
+    const dz = finiteOr(f - n, 2.0);
+    const safeDx = Math.abs(dx) > 1e-5 ? dx : 2.0;
+    const safeDy = Math.abs(dy) > 1e-5 ? dy : 2.0;
+    const safeDz = Math.abs(dz) > 1e-5 ? dz : 2.0;
+    const sl = finiteOr(l, -1.0), sr = finiteOr(r, 1.0);
+    const sb = finiteOr(b, -1.0), st = finiteOr(t, 1.0);
+    const sn = finiteOr(n, -1.0), sf = finiteOr(f, 1.0);
+    out[0] = 2.0 / safeDx;
+    out[5] = 2.0 / safeDy;
+    out[10] = -2.0 / safeDz;
+    out[12] = -(sr + sl) / safeDx;
+    out[13] = -(st + sb) / safeDy;
+    out[14] = -(sf + sn) / safeDz;
     out[15] = 1.0;
     return out;
   }
 
   function mat4LookAt(out, eye, target, up, basisOut) {
-    let fx = target[0] - eye[0];
-    let fy = target[1] - eye[1];
-    let fz = target[2] - eye[2];
-    const fLen = Math.hypot(fx, fy, fz) || 1;
-    fx /= fLen; fy /= fLen; fz /= fLen;
+    const ex = finiteOr(eye && eye[0], 0.0);
+    const ey = finiteOr(eye && eye[1], 1.7);
+    const ez = finiteOr(eye && eye[2], 0.0);
+    const tx = finiteOr(target && target[0], ex);
+    const ty = finiteOr(target && target[1], ey);
+    const tz = finiteOr(target && target[2], ez - 1.0);
+    const upX = finiteOr(up && up[0], 0.0);
+    const upY = finiteOr(up && up[1], 1.0);
+    const upZ = finiteOr(up && up[2], 0.0);
 
-    let rx = fy * up[2] - fz * up[1];
-    let ry = fz * up[0] - fx * up[2];
-    let rz = fx * up[1] - fy * up[0];
+    let fx = tx - ex;
+    let fy = ty - ey;
+    let fz = tz - ez;
+    const fLen = Math.hypot(fx, fy, fz);
+    if (!(fLen > 1e-6) || !Number.isFinite(fLen)) {
+      fx = 0.0; fy = 0.0; fz = -1.0;
+    } else {
+      fx /= fLen; fy /= fLen; fz /= fLen;
+    }
+
+    let rx = fy * upZ - fz * upY;
+    let ry = fz * upX - fx * upZ;
+    let rz = fx * upY - fy * upX;
     let rLen = Math.hypot(rx, ry, rz);
-    if (rLen < 1e-5) { rx = 1; ry = 0; rz = 0; rLen = 1; }
+    if (!(rLen > 1e-5) || !Number.isFinite(rLen)) {
+      // Forward is collinear with up vector: pick perpendicular horizontal axis and Gram-Schmidt orthogonalize
+      if (Math.abs(fx) < 0.9) { rx = 1.0; ry = 0.0; rz = 0.0; }
+      else { rx = 0.0; ry = 0.0; rz = 1.0; }
+      const d = rx * fx + ry * fy + rz * fz;
+      rx -= fx * d; ry -= fy * d; rz -= fz * d;
+      rLen = Math.hypot(rx, ry, rz) || 1.0;
+    }
     rx /= rLen; ry /= rLen; rz /= rLen;
 
     const ux = ry * fz - rz * fy;
     const uy = rz * fx - rx * fz;
     const uz = rx * fy - ry * fx;
 
-    out[0] = rx;  out[4] = ry;  out[8]  = rz;  out[12] = -(rx * eye[0] + ry * eye[1] + rz * eye[2]);
-    out[1] = ux;  out[5] = uy;  out[9]  = uz;  out[13] = -(ux * eye[0] + uy * eye[1] + uz * eye[2]);
-    out[2] = -fx; out[6] = -fy; out[10] = -fz; out[14] =  (fx * eye[0] + fy * eye[1] + fz * eye[2]);
+    out[0] = rx;  out[4] = ry;  out[8]  = rz;  out[12] = -(rx * ex + ry * ey + rz * ez);
+    out[1] = ux;  out[5] = uy;  out[9]  = uz;  out[13] = -(ux * ex + uy * ey + uz * ez);
+    out[2] = -fx; out[6] = -fy; out[10] = -fz; out[14] =  (fx * ex + fy * ey + fz * ez);
     out[3] = 0;   out[7] = 0;   out[11] = 0;   out[15] = 1;
 
     if (basisOut) {
@@ -118,7 +163,7 @@
     const b11 = a22 * a33 - a23 * a32;
 
     let det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06;
-    if (Math.abs(det) < 1e-10) {
+    if (!(Math.abs(det) >= 1e-10) || !Number.isFinite(det)) {
       out.fill(0); out[0] = out[5] = out[10] = out[15] = 1;
       return out;
     }
@@ -149,19 +194,21 @@
     const m4 = m[4], m5 = m[5], m6 = m[6], m7 = m[7];
     const m8 = m[8], m9 = m[9], m10 = m[10], m11 = m[11];
     const m12 = m[12], m13 = m[13], m14 = m[14], m15 = m[15];
-
-    let x = m3 + m0, y = m7 + m4, z = m11 + m8,  w = m15 + m12, inv = 1.0 / (Math.hypot(x, y, z) || 1);
-    out[0] = x * inv; out[1] = y * inv; out[2] = z * inv; out[3] = w * inv;
-    x = m3 - m0; y = m7 - m4; z = m11 - m8;  w = m15 - m12; inv = 1.0 / (Math.hypot(x, y, z) || 1);
-    out[4] = x * inv; out[5] = y * inv; out[6] = z * inv; out[7] = w * inv;
-    x = m3 + m1; y = m7 + m5; z = m11 + m9;  w = m15 + m13; inv = 1.0 / (Math.hypot(x, y, z) || 1);
-    out[8] = x * inv; out[9] = y * inv; out[10] = z * inv; out[11] = w * inv;
-    x = m3 - m1; y = m7 - m5; z = m11 - m9;  w = m15 - m13; inv = 1.0 / (Math.hypot(x, y, z) || 1);
-    out[12] = x * inv; out[13] = y * inv; out[14] = z * inv; out[15] = w * inv;
-    x = m3 + m2; y = m7 + m6; z = m11 + m10; w = m15 + m14; inv = 1.0 / (Math.hypot(x, y, z) || 1);
-    out[16] = x * inv; out[17] = y * inv; out[18] = z * inv; out[19] = w * inv;
-    x = m3 - m2; y = m7 - m6; z = m11 - m10; w = m15 - m14; inv = 1.0 / (Math.hypot(x, y, z) || 1);
-    out[20] = x * inv; out[21] = y * inv; out[22] = z * inv; out[23] = w * inv;
+    const normPlane = (idx, px, py, pz, pw) => {
+      const len = Math.hypot(px, py, pz);
+      if (len > 1e-6 && Number.isFinite(len) && Number.isFinite(pw)) {
+        const inv = 1.0 / len;
+        out[idx] = px * inv; out[idx + 1] = py * inv; out[idx + 2] = pz * inv; out[idx + 3] = pw * inv;
+      } else {
+        out[idx] = 0.0; out[idx + 1] = 0.0; out[idx + 2] = 0.0; out[idx + 3] = 1e6;
+      }
+    };
+    normPlane(0,  m3 + m0, m7 + m4, m11 + m8,  m15 + m12);
+    normPlane(4,  m3 - m0, m7 - m4, m11 - m8,  m15 - m12);
+    normPlane(8,  m3 + m1, m7 + m5, m11 + m9,  m15 + m13);
+    normPlane(12, m3 - m1, m7 - m5, m11 - m9,  m15 - m13);
+    normPlane(16, m3 + m2, m7 + m6, m11 + m10, m15 + m14);
+    normPlane(20, m3 - m2, m7 - m6, m11 - m10, m15 - m14);
     return out;
   }
 
@@ -338,6 +385,33 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Shared GLSL Safe-Math & NaN/Inf/FP16-Overflow Armor (Safari WebKit Metal safe)
+  // ---------------------------------------------------------------------------
+  const SAFE_MATH_GLSL = `
+float safePow(float x, float y) {
+  return pow(max(x, 0.0), y);
+}
+vec3 safeNorm3(vec3 v, vec3 fb) {
+  float l2 = dot(v, v);
+  return (l2 > 1e-8) ? (v * inversesqrt(l2)) : fb;
+}
+vec2 safeNorm2(vec2 v, vec2 fb) {
+  float l2 = dot(v, v);
+  return (l2 > 1e-8) ? (v * inversesqrt(l2)) : fb;
+}
+float sanitizeFloat(float x, float fb, float lo, float hi) {
+  if (!(x == x) || isnan(x) || isinf(x)) return fb;
+  return clamp(x, lo, hi);
+}
+vec3 sanitizeHdr3(vec3 c, float maxVal) {
+  float r = (!(c.r == c.r) || isnan(c.r) || isinf(c.r)) ? 0.0 : c.r;
+  float g = (!(c.g == c.g) || isnan(c.g) || isinf(c.g)) ? 0.0 : c.g;
+  float b = (!(c.b == c.b) || isnan(c.b) || isinf(c.b)) ? 0.0 : c.b;
+  return clamp(vec3(r, g, b), vec3(0.0), vec3(maxVal));
+}
+`;
+
+  // ---------------------------------------------------------------------------
   // Shared GLSL Sky-Occlusion Helper Snippet (camera-centered origin & dynamic Conservatory bounds)
   // ---------------------------------------------------------------------------
   const SKY_OCC_GLSL = `
@@ -455,6 +529,8 @@ uniform float uLightningAge;
 uniform float uFogBoost;
 uniform float uStoryDark;
 
+${SAFE_MATH_GLSL}
+
 float hash11(float p) {
   p = fract(p * 0.1031);
   p *= p + 33.33;
@@ -559,17 +635,18 @@ vec2 evalFractalLightning(vec2 bCoord, float elevBot, float elevTop, float seed,
 }
 
 void main() {
-  vec3 dir = normalize(
+  vec3 dir = safeNorm3(
     uCamFwd +
     uCamRight * (vNdc.x * uAspect * uTanHalfFov) +
-    uCamUp * (vNdc.y * uTanHalfFov)
+    uCamUp * (vNdc.y * uTanHalfFov),
+    vec3(0.0, 0.15, -0.988)
   );
 
   float dayF = clamp(uDaylight, 0.0, 1.0);
   float duskF = clamp(uDusk, 0.0, 1.0);
   float sunVis = clamp(dayF + duskF, 0.0, 1.0);
   float nightF = clamp(1.0 - sunVis, 0.0, 1.0);
-  vec3 celDir = normalize(uCelestialDir);
+  vec3 celDir = safeNorm3(uCelestialDir, vec3(0.0, 0.5, -0.866));
 
   float upT = clamp(dir.y, 0.0, 1.0);
   float storyDark = clamp(uStoryDark, 0.0, 1.0) * nightF;
@@ -583,10 +660,10 @@ void main() {
   vec3 nightZenith = mix(vec3(0.0016, 0.0038, 0.0125), vec3(0.0018, 0.0052, 0.0205), clearNight) * storySkyMul;
   vec3 nightMid = mix(vec3(0.0055, 0.0118, 0.0300), vec3(0.0058, 0.0155, 0.0440), clearNight) * storySkyMul;
   vec3 nightHorizon = mix(vec3(0.0125, 0.0200, 0.0390), vec3(0.0115, 0.0220, 0.0480), clearNight) * storySkyMul;
-  vec2 dirXZ = normalize(dir.xz + vec2(1e-5, 0.0));
-  vec2 celXZ = normalize(celDir.xz + vec2(1e-5, 0.0));
-  float sunAzim = dot(dirXZ, celXZ) * 0.5 + 0.5;
-  vec3 duskHorizDir = mix(vec3(0.24, 0.23, 0.38), vec3(1.12, 0.46, 0.19), pow(sunAzim, 1.45));
+  vec2 dirXZ = safeNorm2(dir.xz, vec2(0.0, -1.0));
+  vec2 celXZ = safeNorm2(celDir.xz, vec2(0.0, -1.0));
+  float sunAzim = clamp(dot(dirXZ, celXZ) * 0.5 + 0.5, 0.0, 1.0);
+  vec3 duskHorizDir = mix(vec3(0.24, 0.23, 0.38), vec3(1.12, 0.46, 0.19), safePow(sunAzim, 1.45));
   vec3 effectiveHorizon = mix(uSkyHorizon, duskHorizDir, duskF);
   vec3 zenithCol = mix(nightZenith, uSkyZenith, sunVis);
   vec3 midSkyCol = mix(nightMid, uSkyMid, sunVis);
@@ -598,16 +675,16 @@ void main() {
   float cityBand = exp(-abs(dir.y - 0.014) * 8.2);
   sky += vec3(0.026, 0.015, 0.007) * cityBand * (0.65 + 0.35 * sin(dir.x * 2.4 + 0.5)) * (1.0 - fogSurge * 0.65) * mix(1.0, 0.32, storyDark) * mix(1.0, 0.12, dayF) * mix(1.0, 0.55, duskF);
 
-  float moonCos = dot(dir, celDir);
+  float moonCos = clamp(dot(dir, celDir), -1.0, 1.0);
   float moonDot = max(moonCos, 0.0);
   float hgScatter = hgMoonPhase(moonCos, 0.58);
 
   // Dusk golden-hour azimuthal sunset fan + Belt-of-Venus anti-solar rose-violet + Day Mediterranean Rayleigh horizon
   float duskHorizon = exp(-max(dir.y, -0.04) * 4.6);
   float duskCloudClear = 1.0 - clamp(uCloudCover, 0.0, 1.0) * 0.36;
-  sky += vec3(1.52, 0.60, 0.16) * pow(moonDot, 2.4) * duskHorizon * duskF * duskCloudClear;
-  sky += vec3(0.46, 0.20, 0.32) * pow(sunAzim, 1.8) * exp(-abs(dir.y - 0.11) * 6.5) * duskF * duskCloudClear;
-  sky += vec3(0.22, 0.16, 0.32) * pow(1.0 - sunAzim, 1.8) * exp(-abs(dir.y - 0.06) * 8.5) * duskF;
+  sky += vec3(1.52, 0.60, 0.16) * safePow(moonDot, 2.4) * duskHorizon * duskF * duskCloudClear;
+  sky += vec3(0.46, 0.20, 0.32) * safePow(sunAzim, 1.8) * exp(-abs(dir.y - 0.11) * 6.5) * duskF * duskCloudClear;
+  sky += vec3(0.22, 0.16, 0.32) * safePow(1.0 - sunAzim, 1.8) * exp(-abs(dir.y - 0.06) * 8.5) * duskF;
   sky += vec3(0.22, 0.32, 0.44) * exp(-max(dir.y, 0.0) * 4.4) * dayF;
 
   // Astronomical full-moon atmospheric corona (Night) + Solar Mie glow (Day/Dusk)
@@ -731,10 +808,10 @@ void main() {
 
     vec3 nightBelly = vec3(0.004, 0.008, 0.019) * mix(1.0, 0.18, storyDark) + vec3(0.006, 0.0035, 0.0018) * cityBand * storyDark;
     vec3 nightRim = vec3(0.24, 0.36, 0.62) * (0.30 + 0.84 * pow(moonDot, 6.0) + 0.22 * hgScatter) * moonGlowScale;
-    vec3 duskBelly = mix(vec3(0.055, 0.075, 0.165), vec3(0.14, 0.095, 0.18), pow(sunAzim, 1.8));
-    vec3 duskRim = mix(vec3(0.92, 0.44, 0.36), vec3(1.92, 0.82, 0.28), pow(sunAzim, 0.9)) * (0.36 + 0.84 * pow(moonDot, 3.2) + 0.28 * hgScatter);
+    vec3 duskBelly = mix(vec3(0.055, 0.075, 0.165), vec3(0.14, 0.095, 0.18), safePow(sunAzim, 1.8));
+    vec3 duskRim = mix(vec3(0.92, 0.44, 0.36), vec3(1.92, 0.82, 0.28), safePow(sunAzim, 0.9)) * (0.36 + 0.84 * safePow(moonDot, 3.2) + 0.28 * hgScatter);
     vec3 dayBelly = vec3(0.32, 0.44, 0.62);
-    vec3 dayRim = vec3(1.68, 1.62, 1.50) * (0.58 + 0.36 * pow(moonDot, 3.5) + 0.16 * hgScatter);
+    vec3 dayRim = vec3(1.68, 1.62, 1.50) * (0.58 + 0.36 * safePow(moonDot, 3.5) + 0.16 * hgScatter);
 
     vec3 darkBelly = mix(mix(nightBelly, duskBelly, duskF), dayBelly, dayF);
     vec3 rimCol = mix(mix(nightRim, duskRim, duskF), dayRim, dayF);
@@ -800,7 +877,7 @@ void main() {
   }
 
   // Post-gamma sRGB dithering is applied cleanly in COMPOSITE_FS (avoid amplifying linear HDR dither via auto-exposure & gamma)
-  fragColor = vec4(max(sky, vec3(0.0)), 0.0);
+  fragColor = vec4(sanitizeHdr3(sky, 64.0), 0.0);
   fragNormalRough = vec4(0.5, 0.5, 1.0, 1.0);
 }
 `;
@@ -923,6 +1000,7 @@ uniform float uLayerWorldScale[31];
 
 const float PI = 3.14159265359;
 
+${SAFE_MATH_GLSL}
 ${SKY_OCC_GLSL}
 
 float sampleSkyCoveredSoft(vec3 wp, float centerRoofY, float dist) {
@@ -1181,20 +1259,20 @@ vec3 skinDiffuseSSS(float rawNdotL, vec3 skinAlbedo, float sssWeight) {
 
 // Physically-calibrated Kajiya-Kay dual-lobe shifted-tangent anisotropic hair specular (L22)
 vec3 kajiyaKaySpec(vec3 Tflow, vec3 N, vec3 V, vec3 L, vec3 hairAlb, float shiftNoise) {
-  vec3 H = normalize(V + L);
-  float Fh = 0.028 + 0.062 * pow(1.0 - max(dot(H, V), 0.0), 4.0);
+  vec3 H = safeNorm3(V + L, N);
+  float Fh = 0.028 + 0.062 * safePow(1.0 - clamp(dot(H, V), 0.0, 1.0), 4.0);
   float nShift = (shiftNoise - 0.5) * 0.14;
-  vec3 T1 = normalize(Tflow + N * (-0.08 + nShift));
-  vec3 T2 = normalize(Tflow + N * ( 0.10 + nShift));
+  vec3 T1 = safeNorm3(Tflow + N * (-0.08 + nShift), Tflow);
+  vec3 T2 = safeNorm3(Tflow + N * ( 0.10 + nShift), Tflow);
   float dotTH1 = dot(T1, H);
   float sinTH1 = sqrt(max(1.0 - dotTH1 * dotTH1, 0.0));
   float dirAtten1 = smoothstep(-0.6, 0.25, dotTH1);
-  float spec1 = dirAtten1 * pow(sinTH1, 82.0) * (Fh * 1.10);
+  float spec1 = dirAtten1 * safePow(sinTH1, 82.0) * (Fh * 1.10);
 
   float dotTH2 = dot(T2, H);
   float sinTH2 = sqrt(max(1.0 - dotTH2 * dotTH2, 0.0));
   float dirAtten2 = smoothstep(-0.6, 0.25, dotTH2);
-  float spec2 = dirAtten2 * pow(sinTH2, 24.0) * (Fh * 0.85);
+  float spec2 = dirAtten2 * safePow(sinTH2, 24.0) * (Fh * 0.85);
   return vec3(spec1) + (hairAlb * 1.65) * spec2;
 }
 
@@ -1299,7 +1377,7 @@ vec4 computePhotorealWindow(vec2 winUv, vec3 Vtan, float litLevel, vec3 tintRgb,
   vec3 litRoom = mix(roomSurf, roomSurf * curtFilter * 0.62 + wallCol * 0.14 * lampPool * curtFilter, curtMask);
 
   // Dark unlit rooms (~82%): deep nocturnal cavity framed by a subtle dark pleated curtain silhouette (never bright/frosted!)
-  float foldCrest = 0.35 + 0.65 * pow(foldWave, 1.8);
+  float foldCrest = 0.35 + 0.65 * safePow(foldWave, 1.8);
   vec3 curtShade = mix(vec3(0.04, 0.038, 0.036), vec3(0.11, 0.105, 0.100), sideCurt * foldCrest + sheerCurt * 0.38);
   float edgeVig = smoothstep(0.0, 0.18, min(curtUv.x, 1.0 - curtUv.x)) * smoothstep(0.0, 0.14, min(curtUv.y, 1.0 - curtUv.y));
   outCurtain = curtShade * curtMask * mix(0.50, 1.0, edgeVig) * (1.0 - smoothstep(0.02, 0.12, litLevel));
@@ -1387,7 +1465,7 @@ void main() {
   ));
 
   // Robust TBN basis (double-sided safe) + shear-free metric world-space UVs for exterior architectural layers
-  vec3 Ngeom = normalize(vWorldNorm);
+  vec3 Ngeom = safeNorm3(vWorldNorm, vec3(0.0, 1.0, 0.0));
   if (!gl_FrontFacing) Ngeom = -Ngeom;
   bool isWorldGround = abs(Ngeom.y) > 0.72;
   bool useWorldMetricUv = isWorldMetricLayer && (isWorldGround || geomCurv < 0.004);
@@ -1401,24 +1479,22 @@ void main() {
     bool isPitchedRoof = (layerIdx == 2) && abs(Ngeom.y) > 0.30 && abs(Ngeom.y) <= 0.97;
     if (isPitchedRoof) {
       // Slope-aligned eave/pitch projection so clay coppi roof tiles run cleanly down every flat roof plane!
-      vec3 eaveRaw = cross(vec3(0.0, 1.0, 0.0), Ngeom);
-      T = length(eaveRaw) > 1e-4 ? normalize(eaveRaw) : vec3(1.0, 0.0, 0.0);
-      B = normalize(cross(Ngeom, T));
+      T = safeNorm3(cross(vec3(0.0, 1.0, 0.0), Ngeom), vec3(1.0, 0.0, 0.0));
+      B = safeNorm3(cross(Ngeom, T), vec3(0.0, 0.0, 1.0));
       baseUv = vec2(dot(vWorldPos, T), dot(vWorldPos, B)) * invScale;
       ddxUv = vec2(dot(ddxWp, T), dot(ddxWp, B)) * (mipScale * invScale);
       ddyUv = vec2(dot(ddyWp, T), dot(ddyWp, B)) * (mipScale * invScale);
     } else if (isWorldGround) {
       // Fixed-axis horizontal ground/terrain: +U = +X, +V = -Z (zero curvature shear on rolling hills!)
-      T = normalize(vec3(1.0, 0.0, 0.0) - Ngeom * Ngeom.x);
-      B = normalize(cross(Ngeom, T));
+      T = safeNorm3(vec3(1.0, 0.0, 0.0) - Ngeom * Ngeom.x, vec3(1.0, 0.0, 0.0));
+      B = safeNorm3(cross(Ngeom, T), vec3(0.0, 0.0, 1.0));
       baseUv = vec2(vWorldPos.x, -vWorldPos.z) * invScale;
       ddxUv = vec2(ddxWp.x, -ddxWp.z) * (mipScale * invScale);
       ddyUv = vec2(ddyWp.x, -ddyWp.z) * (mipScale * invScale);
     } else {
       // Flat vertical walls at ANY yaw angle (geomCurv < 0.004 -> zero shear!): exact 1:1 metric brick / ashlar / plaster!
-      vec3 wallRaw = cross(vec3(0.0, 1.0, 0.0), Ngeom);
-      T = length(wallRaw) > 1e-4 ? normalize(wallRaw) : vec3(1.0, 0.0, 0.0);
-      B = normalize(cross(Ngeom, T));
+      T = safeNorm3(cross(vec3(0.0, 1.0, 0.0), Ngeom), vec3(1.0, 0.0, 0.0));
+      B = safeNorm3(cross(Ngeom, T), vec3(0.0, 1.0, 0.0));
       baseUv = vec2(dot(vWorldPos, T), vWorldPos.y) * invScale;
       ddxUv = vec2(dot(ddxWp, T), ddxWp.y) * (mipScale * invScale);
       ddyUv = vec2(dot(ddyWp, T), ddyWp.y) * (mipScale * invScale);
@@ -1427,20 +1503,20 @@ void main() {
     T = vWorldTan.xyz - Ngeom * dot(vWorldTan.xyz, Ngeom);
     float tLen = length(T);
     if (tLen < 1e-4) {
-      vec3 refUp = abs(Ngeom.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-      T = normalize(cross(refUp, Ngeom));
+      vec3 refUp = abs(Ngeom.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+      T = safeNorm3(cross(refUp, Ngeom), vec3(1.0, 0.0, 0.0));
     } else {
       T /= tLen;
     }
-    B = cross(Ngeom, T) * (vWorldTan.w >= 0.0 ? 1.0 : -1.0);
+    B = safeNorm3(cross(Ngeom, T), vec3(0.0, 0.0, 1.0)) * (vWorldTan.w >= 0.0 ? 1.0 : -1.0);
   }
   mat3 TBN = mat3(T, B, Ngeom);
 
   vec3 viewVec = uCamPos - vWorldPos;
   float dist = length(viewVec);
-  vec3 V = viewVec / max(dist, 1e-4);
+  vec3 V = (dist > 1e-4) ? (viewVec / dist) : vec3(0.0, 0.0, 1.0);
 
-  vec3 celDir = normalize(uCelestialDir);
+  vec3 celDir = safeNorm3(uCelestialDir, vec3(0.0, 0.5, -0.866));
 
   // Slimmed Pass-2 Planar Reflection Shader (skips uSkyOccTex canyon checks, uMacroTex, POM, decals, rain runnels, parallax rooms & GGX clearcoat)
   if (uIsReflect > 0.5) {
@@ -1496,7 +1572,7 @@ void main() {
     float rFogAmt = clamp(1.0 - exp(-rFogDist * (0.0018 + 0.0032 * uFogDensity) * clamp(uFogBoost, 0.30, 3.0) * mix(1.0, 0.52, rDayF)), 0.0, 0.86);
     vec3 rFogCol = mix(vec3(0.008, 0.014, 0.028) * rStoryOut, uFogTint * 0.72, rSunVis);
     rCol = mix(rCol, rFogCol, rFogAmt);
-    fragColor = vec4(max(rCol, vec3(0.0)), 0.0);
+    fragColor = vec4(sanitizeHdr3(rCol, 64.0), 0.0);
     fragNormalRough = vec4(0.5, 0.5, 1.0, 0.90);
     return;
   }
@@ -1658,15 +1734,15 @@ void main() {
     vec3 nTan = rawNtan;
     float charNormBoost = isCharSkin ? 0.74 : (isCharEye ? 0.65 : (isCharHair ? 0.86 : 0.72));
     nTan.xy *= charNormBoost;
-    nTan = normalize(nTan);
-    N = normalize(TBN * nTan);
+    nTan = safeNorm3(nTan, vec3(0.0, 0.0, 1.0));
+    N = safeNorm3(TBN * nTan, Ngeom);
     metallic = 0.0;
     ao = clamp(orm.r * clamp(vMatAo.y, 0.08, 1.0), 0.06, 1.0);
 
     if (isCharSkin) {
       // Sculpted velvety nocturnal skin reflectance (calibrated ~0.80x under close 1P lanterns; rich nostril/eyelid/cheekbone cavity AO!)
       albedo = min(albedoSample.rgb * vTint.rgb * 0.61, vec3(0.34));
-      ao = clamp(pow(orm.r, 1.28) * pow(clamp(vMatAo.y, 0.08, 1.0), 1.18), 0.06, 1.0);
+      ao = clamp(safePow(orm.r, 1.28) * safePow(clamp(vMatAo.y, 0.08, 1.0), 1.18), 0.06, 1.0);
       skinSSSWeight = clamp(mix(0.50, 1.10, orm.b), 0.40, 1.15);
       roughness = clamp(mix(0.46, 0.80, clamp((orm.g - 0.18) / 0.50, 0.0, 1.0)), 0.38, 0.80);
       float moistZone = smoothstep(0.32, 0.18, orm.g); // ONLY moist lips / nose-tip edge catch gentle clearcoat luster
@@ -1688,7 +1764,7 @@ void main() {
     } else if (isCharMouth) {
       // Deep oral-cavity darkening & moist enamel teeth (open jawOpen shows recessed dark mouth, never bright white teeth!)
       float mouthAO = clamp(orm.r * clamp(vMatAo.y, 0.04, 1.0), 0.04, 1.0);
-      charMouthCav = pow(mouthAO, 1.80);
+      charMouthCav = safePow(mouthAO, 1.80);
       ao = mouthAO;
       albedo = min(albedoSample.rgb * vTint.rgb * mix(0.22, 0.78, charMouthCav), vec3(0.34));
       roughness = clamp(orm.g, 0.14, 0.44);
@@ -1768,8 +1844,8 @@ void main() {
       normalBoost *= mix(1.0, 0.45, graze);
     }
     nTan.xy *= normalBoost;
-    nTan = normalize(nTan);
-    N = normalize(TBN * nTan);
+    nTan = safeNorm3(nTan, vec3(0.0, 0.0, 1.0));
+    N = safeNorm3(TBN * nTan, Ngeom);
 
     ao = clamp(orm.r * clamp(vMatAo.y, 0.15, 1.0), 0.12, 1.0);
     roughness = clamp(orm.g, 0.04, 0.96);
@@ -2048,7 +2124,7 @@ void main() {
 
   // Stronger animated vertical wet-wall rain runnels on exterior vertical masonry/cliff/stucco/stone (L1, L16, L19, L20)
   float wallRunnelMask = 0.0;
-  vec3 Ncoat = isCharEye ? Ngeom : (isResWindow || isCharAtlas > 0.5 ? N : normalize(mix(N, Ngeom, clamp(wetness * (0.30 + 0.36 * upMask), 0.0, 0.66))));
+  vec3 Ncoat = isCharEye ? Ngeom : (isResWindow || isCharAtlas > 0.5 ? N : safeNorm3(mix(N, Ngeom, clamp(wetness * (0.30 + 0.36 * upMask), 0.0, 0.66)), Ngeom));
   float runnelAmt = clamp(uRainDensity * uRunnelStrength, 0.0, 1.35);
   if (isCharAtlas < 0.5 && isInterior < 0.5 && (layerIdx == 1 || layerIdx == 16 || layerIdx == 19 || layerIdx == 20 || layerIdx == 29 || layerIdx == 30) && abs(Ngeom.y) < 0.45 && skyExposed > 0.08 && runnelAmt > 0.05 && dist < 32.0) {
     float wCoord = (abs(Ngeom.z) > abs(Ngeom.x)) ? vWorldPos.x : vWorldPos.z;
@@ -2056,8 +2132,8 @@ void main() {
     vec3 runnel = computeWallRainRunnels(vec2(wCoord, vWorldPos.y), uTime, clamp(runnelAmt * 1.25, 0.0, 1.0) * skyExposed);
     wallRunnelMask = clamp(runnel.z * runDistFade * 1.38, 0.0, 1.0);
     if (wallRunnelMask > 0.01) {
-      vec3 horizAxis = normalize(cross(vec3(0.0, 1.0, 0.0), Ngeom));
-      Ncoat = normalize(Ncoat + (horizAxis * runnel.x + vec3(0.0, 1.0, 0.0) * runnel.y) * (0.56 * runDistFade));
+      vec3 horizAxis = safeNorm3(cross(vec3(0.0, 1.0, 0.0), Ngeom), vec3(1.0, 0.0, 0.0));
+      Ncoat = safeNorm3(Ncoat + (horizAxis * runnel.x + vec3(0.0, 1.0, 0.0) * runnel.y) * (0.56 * runDistFade), Ngeom);
     }
   }
 
@@ -2222,8 +2298,8 @@ void main() {
     }
   }
 
-  float NdotV = max(dot(N, V), 0.001);
-  float NcoatDotV = max(dot(Ncoat, V), 0.001);
+  float NdotV = clamp(dot(N, V), 0.001, 1.0);
+  float NcoatDotV = clamp(dot(Ncoat, V), 0.001, 1.0);
   vec3 dielF0 = vec3(0.042);
   if (isCharAtlas < 0.5 && !isHumanSkin && !isEyeWet && !isResWindow) {
     if (isSmokedLanternGlass) dielF0 = vec3(0.058);
@@ -2246,7 +2322,7 @@ void main() {
   // Physical standing-water index of refraction (n=1.333 -> F0=0.0204) & wet dielectric film (F0=0.024..0.038) for crisp grazing reflections
   F0 = mix(F0, mix(vec3(0.038), vec3(0.022), puddleMirror), clamp((puddle + puddleBrim * 0.55) * (1.0 - metallic), 0.0, 0.94));
   bool isHair = isCharHair || (isCharAtlas < 0.5 && layerIdx == 22);
-  vec3 hairFlowT = isHair ? normalize(B - N * dot(B, N) + vec3(0.0, 1e-4, 0.0)) : B;
+  vec3 hairFlowT = isHair ? safeNorm3(B - N * dot(B, N), T) : B;
 
   // Dual-lobe water / cornea / smoked-glass / waxed-walnut / burnished-brass clearcoat weight & roughness
   float ccStrength = 0.0;
@@ -2323,9 +2399,9 @@ void main() {
   vec3 Lo = vec3(0.0);
 
   if (NdotLm > 0.0 && moonAllow > 0.02) {
-    vec3 Hm = normalize(V + Lmoon);
-    float NdotHm = max(dot(N, Hm), 0.0);
-    float HdotVm = max(dot(Hm, V), 0.0);
+    vec3 Hm = safeNorm3(V + Lmoon, N);
+    float NdotHm = clamp(dot(N, Hm), 0.0, 1.0);
+    float HdotVm = clamp(dot(Hm, V), 0.0, 1.0);
 
     float D = distGGX(NdotHm, roughness);
     float G = geomSmith(NdotV, max(rawNdotLm, 0.001), roughness);
@@ -2341,17 +2417,17 @@ void main() {
       : (kD * albedo / PI));
 
     // Dual-lobe water / wet-cornea / T-zone clearcoat evaluated against Ncoat with energy conservation
-    float NcoatDotLm = max(dot(Ncoat, Lmoon), 0.0);
-    float NcoatDotHm = max(dot(Ncoat, Hm), 0.0);
+    float NcoatDotLm = clamp(dot(Ncoat, Lmoon), 0.0, 1.0);
+    float NcoatDotHm = clamp(dot(Ncoat, Hm), 0.0, 1.0);
     float Dcc = distGGX(NcoatDotHm, ccRough);
     float Gcc = geomSmith(NcoatDotV, max(NcoatDotLm, 0.001), ccRough);
-    float Fcc = 0.02 + 0.98 * pow(1.0 - HdotVm, 5.0);
+    float Fcc = 0.02 + 0.98 * safePow(1.0 - HdotVm, 5.0);
     float coatEnergy = 1.0 - Fcc * ccStrength * 0.85;
     vec3 clearcoat = vec3((Dcc * Gcc * Fcc) / max(4.0 * NcoatDotV * max(NcoatDotLm, 0.001), 0.001)) * ccStrength * (isEyeWet ? 1.25 : 0.70) * specGate;
 
     // Tailored melton wool / velvet grazing sheen lobe
     vec3 sheenTerm = isFabricSheen
-      ? fabricSheenCol * pow(1.0 - NdotV, 3.1) * (0.20 + 0.80 * NdotLm) * 0.22
+      ? fabricSheenCol * safePow(1.0 - NdotV, 3.1) * (0.20 + 0.80 * NdotLm) * 0.22
       : vec3(0.0);
 
     float shadowTerm = shadow * pomShadow * (isCharMouth ? charMouthCav : 1.0);
@@ -2378,9 +2454,14 @@ void main() {
   float wetGroundMask = (isCharAtlas < 0.5 && isInterior < 0.5 && !isHumanSkin && !isEyeWet)
     ? (smoothstep(0.68, 0.94, Ngeom.y) * clamp(max(wetness * 0.88, puddle * 1.25 + puddleBrim * 0.85), 0.0, 1.0))
     : 0.0;
-  vec3 Tstreet = normalize(vec3(V.x, 0.0, V.z) + vec3(1e-4, 0.0, 0.0));
-  Tstreet = normalize(Tstreet - Ncoat * dot(Ncoat, Tstreet));
-  vec3 Bstreet = normalize(cross(Ncoat, Tstreet));
+  vec3 Tstreet = vec3(1.0, 0.0, 0.0);
+  vec3 Bstreet = vec3(0.0, 0.0, 1.0);
+  if (wetGroundMask > 0.04) {
+    vec3 hFwd = safeNorm3(vec3(V.x, 0.0, V.z), vec3(0.0, 0.0, -1.0));
+    vec3 fbT = abs(Ncoat.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0);
+    Tstreet = safeNorm3(hFwd - Ncoat * dot(Ncoat, hFwd), fbT);
+    Bstreet = safeNorm3(cross(Ncoat, Tstreet), vec3(0.0, 0.0, 1.0));
+  }
   vec3 winExtSpill = vec3(0.0);
   vec3 mieAirHalo = vec3(0.0);
   vec3 mieRayDir = -V;
@@ -2459,9 +2540,9 @@ void main() {
     if (!isPlayerLight && wetGroundMask < 0.04 && ((dist > 24.0 && roughness > 0.62) || (i >= 6 && dist > 18.0 && roughness > 0.50)) && !isHair && !isHumanSkin && !isCharEye && !isResWindow) {
       diffPt = (1.0 - metallic) * 0.96 * albedo / PI;
     } else {
-      vec3 H = normalize(V + L);
-      float NdotH = max(dot(N, H), 0.0);
-      float HdotV = max(dot(H, V), 0.0);
+      vec3 H = safeNorm3(V + L, N);
+      float NdotH = clamp(dot(N, H), 0.0, 1.0);
+      float HdotV = clamp(dot(H, V), 0.0, 1.0);
 
       float D = distGGX(NdotH, roughness);
       float effNdotLSpec = isPlayerLight ? max(max(rawNdotL, NdotL * 0.65), 0.02) : max(rawNdotL, 0.001);
@@ -2487,8 +2568,8 @@ void main() {
           ? (1.0 - smoothstep(19.5, 28.5, dist))
           : ((wetGroundMask > 0.04) ? (1.0 - smoothstep(26.0, 44.0, dist)) : ccDistFade);
         if (isResWindow && resWinData.a > 0.02) {
-          float NcoatDotH = max(dot(Ncoat, H), 0.0);
-          float FglassPt = 0.045 + 0.85 * pow(1.0 - HdotV, 4.4);
+          float NcoatDotH = clamp(dot(Ncoat, H), 0.0, 1.0);
+          float FglassPt = 0.045 + 0.85 * safePow(1.0 - HdotV, 4.4);
           float Dsharp = distGGX(NcoatDotH, max(roughness, 0.032));
           float Dmist  = distGGX(NcoatDotH, 0.16) * resWinGrime;
           float dFade = 1.0 - smoothstep(14.0, 28.0, d);
@@ -2504,9 +2585,9 @@ void main() {
                     : ((puddle > 0.10 || puddleBrim > 0.08 || wallRunnelMask > 0.05 || (layerIdx == 4 && !isWroughtIron) || isGondolaLacquer26 || layerIdx == 5 || layerIdx == 12)
                       ? max(mix(0.76, 1.38, puddleMirror), max(puddleBrim * 0.68, wallRunnelMask * 0.92))
                       : (max(wetness, duskCobbleSheen) * ((layerIdx == 0 || layerIdx == 28) ? (isPlayerLight ? 0.62 : 0.44) : 0.34) + ((layerIdx == 6 || layerIdx == 8 || layerIdx == 14 || layerIdx == 24) ? 0.22 : 0.0))))))));
-          float NcoatDotH = max(dot(Ncoat, H), 0.0);
+          float NcoatDotH = clamp(dot(Ncoat, H), 0.0, 1.0);
           // Physical water-film F0=0.022..0.040 Fresnel grazing ramp on wet cobblestones & standing puddles
-          float FccPt = mix(0.022, 0.040, puddleMirror) + 0.94 * pow(1.0 - NcoatDotV, 4.6);
+          float FccPt = mix(0.022, 0.040, puddleMirror) + 0.94 * safePow(1.0 - NcoatDotV, 4.6);
           float Dcc = distGGX(NcoatDotH, max(ccRough, isCharEye ? 0.024 : 0.038));
           // Anisotropic view-stretched streetlamp & lantern reflection ribbon along wet cobblestones & puddles!
           float anisoRibbon = 0.0;
@@ -2528,13 +2609,13 @@ void main() {
     }
 
     vec3 sheenPt = isFabricSheen
-      ? fabricSheenCol * pow(1.0 - NdotV, 3.1) * (0.18 + 0.82 * NdotL) * 0.20
+      ? fabricSheenCol * safePow(1.0 - NdotV, 3.1) * (0.18 + 0.82 * NdotL) * 0.20
       : vec3(0.0);
 
     vec3 radiance = uLightColor[i].rgb * uLightColor[i].a * atten * domainWeight * (isCharMouth ? charMouthCav : 1.0);
     if (isPlayerLight && uIsDynamic > 0.5 && d < 0.32 && (isSmokedLanternGlass || layerIdx == 11 || layerIdx == 25 || (layerIdx == 4 && isWroughtIron) || layerIdx == 5)) {
       // Warm internal candle rim catch on 1P handheld lantern smoked-glass panes & burnished brass filigree!
-      float glassRim = pow(1.0 - NdotV, isSmokedLanternGlass ? 2.2 : 3.0);
+      float glassRim = safePow(1.0 - NdotV, isSmokedLanternGlass ? 2.2 : 3.0);
       Lo += radiance * mix(vec3(0.10, 0.072, 0.034), F0 * 0.26, metallic) * glassRim;
     }
     if (isResWindow && resWinData.a > 0.02 && d2 < (isPlayerLight ? 256.0 : 81.0)) {
@@ -2553,9 +2634,9 @@ void main() {
     float skyVis = mix(1.0 - skyCovered * 0.72, 0.28 + doorPortalOpen * 0.55, isInterior);
     float boltAtten = 1.0 / (1.0 + boltDist * boltDist * 0.000018);
     vec3 boltRad = vec3(0.70, 0.84, 1.42) * uLightningFlash * boltAtten * skyVis;
-    vec3 Hbolt = normalize(V + Lbolt);
-    float Dbolt = distGGX(max(dot(N, Hbolt), 0.0), max(roughness, 0.055));
-    float Fbolt = 0.04 + 0.96 * pow(1.0 - max(dot(Hbolt, V), 0.0), 5.0);
+    vec3 Hbolt = safeNorm3(V + Lbolt, N);
+    float Dbolt = distGGX(clamp(dot(N, Hbolt), 0.0, 1.0), max(roughness, 0.055));
+    float Fbolt = 0.04 + 0.96 * safePow(1.0 - clamp(dot(Hbolt, V), 0.0, 1.0), 5.0);
     float wetMirror = mix(0.28, 1.55, max(puddle, wetness * 0.68));
     vec3 boltDiff = (albedo / PI) * (1.0 - metallic) * boltNdotL;
     vec3 boltSpec = vec3(Dbolt * Fbolt * 0.46 * wetMirror) * boltNdotL;
@@ -2565,7 +2646,7 @@ void main() {
   }
   if (isCharSkin || isCharEye) {
     // Apply deep anatomical micro-cavity AO (eye sockets, nostrils, eyelid creases, under-chin neck) to direct lantern light!
-    float charDirectAO = mix(0.26, 1.0, pow(ao, 1.22));
+    float charDirectAO = mix(0.26, 1.0, safePow(ao, 1.22));
     Lo *= charDirectAO;
   }
   if (isHumanSkin) {
@@ -2611,26 +2692,26 @@ void main() {
   // Energy-conserving dual-lobe obsidian wet-film & residential crown-glass Fresnel sky/rooftop/street reflection!
   if (isResWindow && resWinData.a > 0.02) {
     vec3 winEnv = evaluateWindowEnv(R, celDir, vWorldPos, uTime, canyonEnclosure, sunVis, dayF, uCelestialColor, uSkyZenith, uSkyHorizon) * mix(1.0, 0.12, storyDark);
-    float FglassEnv = 0.048 + 0.84 * pow(1.0 - NcoatDotV, 4.0);
+    float FglassEnv = 0.048 + 0.84 * safePow(1.0 - NcoatDotV, 4.0);
     // Grime subtly softens/dims mirror contrast while clean glass reflects dark obsidian alleys & luminous sky slits!
     float glassClarity = mix(1.0, 0.65, resWinGrime);
     vec3 glassRefl = winEnv * FglassEnv * glassClarity * resWinData.a * 1.15;
     ambientSpec = mix(ambientSpec, glassRefl, resWinData.a);
   } else if (ccStrength > 0.05) {
-    float FccEnv = mix(0.02, 0.16, puddleMirror) + 0.68 * pow(1.0 - NcoatDotV, 4.4);
+    float FccEnv = mix(0.02, 0.16, puddleMirror) + 0.68 * safePow(1.0 - NcoatDotV, 4.4);
     float coatSpecMask = isCharAtlas > 0.5
       ? (isCharEye ? 0.92 : (isCharMouth ? 0.55 * charMouthCav : 0.32 * specMicroOcc))
       : mix(0.16, 0.90, clamp(puddleMirror * 1.05 + puddle * 0.24 + wallRunnelMask * 0.72 + (layerIdx == 4 && !isWroughtIron ? 0.50 : 0.0), 0.0, 1.0));
     vec3 nightCoatBase = mix(vec3(0.007, 0.011, 0.022), vec3(0.050, 0.080, 0.155), skyElev);
     vec3 dayCoatBase = mix(uSkyHorizon * 0.42, uSkyZenith * 0.82, skyElev);
     vec3 coatEnv = (mix(nightCoatBase, dayCoatBase, sunVis) * mix(canopyDamp, max(canopyDamp, 0.42), puddleMirror)
-                 + mix(vec3(0.72, 0.90, 1.32), uCelestialColor * 0.76, sunVis) * pow(max(dot(R, celDir), 0.0), isCharEye ? 140.0 : 84.0) * canopyDamp
+                 + mix(vec3(0.72, 0.90, 1.32), uCelestialColor * 0.76, sunVis) * safePow(clamp(dot(R, celDir), 0.0, 1.0), isCharEye ? 140.0 : 84.0) * canopyDamp
                  + mix(vec3(0.30, 0.46, 0.78), uSkyHorizon * 0.62, sunVis) * rippleCrest * canopyDamp * 0.52) * storyOutMul;
     ambientSpec = ambientSpec * (1.0 - FccEnv * ccStrength * 0.85) + mix(coatEnv, inEnv, isInterior) * FccEnv * ccStrength * coatSpecMask;
   }
 
   // Deeper, cleaner ground-contact, stone plinth & crevice/mortar cavity ambient occlusion (heavy planted architecture, zero mid-wall dirt!)
-  float contactBaseCurve = pow(smoothstep(0.68, 0.14, vMatAo.y), 1.36);
+  float contactBaseCurve = safePow(smoothstep(0.68, 0.14, vMatAo.y), 1.36);
   float plinthGroundContact = (isCharAtlas < 0.5 && isInterior < 0.5 && abs(Ngeom.y) < 0.55 && vWorldPos.y >= -0.05 && vWorldPos.y < 0.55)
     ? mix(0.64, 1.0, smoothstep(0.02, 0.52, max(vWorldPos.y, 0.0)))
     : 1.0;
@@ -2640,7 +2721,7 @@ void main() {
   float creviceCavity = (isCharAtlas < 0.5 && !isResWindow && !isHumanSkin && !isEyeWet)
     ? mix(0.74, 1.0, smoothstep(0.06, 0.46, surfaceHeight * 0.65 + ao * 0.35))
     : 1.0;
-  float aoSculpt = (isCharAtlas < 0.5) ? pow(clamp(ao, 0.06, 1.0), isInterior > 0.5 ? 1.38 : 1.24) * creviceCavity : ao;
+  float aoSculpt = (isCharAtlas < 0.5) ? safePow(clamp(ao, 0.06, 1.0), isInterior > 0.5 ? 1.38 : 1.24) * creviceCavity : ao;
   float aoTerm = mix(isCharMouth ? 0.04 : 0.05, 1.0, aoSculpt * (isResWindow ? mix(alleyBaseAO, 1.0, resWinData.a) : alleyBaseAO));
   float directCreviceGround = (isCharAtlas < 0.5 && !isResWindow) ? mix(0.54, 1.0, smoothstep(0.10, 0.54, aoTerm)) : 1.0;
   Lo *= directCreviceGround;
@@ -2652,14 +2733,14 @@ void main() {
   float rimStoryMul = mix(storyOutMul, storyInMul, isInterior);
   vec3 celRimBase = mix(vec3(0.38, 0.54, 0.84), uCelestialColor * 0.42, sunVis);
   if (isCharSkin || (isCharAtlas < 0.5 && (layerIdx == 5 || layerIdx == 7 || layerIdx == 23 || layerIdx == 24))) {
-    float rim = pow(1.0 - NdotV, isFabricSheen ? 3.2 : 4.2);
-    float rimDir = 0.28 + 0.72 * max(dot(N, normalize(celDir + vec3(0.0, 0.35, 0.0))), 0.0);
+    float rim = safePow(1.0 - NdotV, isFabricSheen ? 3.2 : 4.2);
+    float rimDir = 0.28 + 0.72 * max(dot(N, safeNorm3(celDir + vec3(0.0, 0.35, 0.0), vec3(0.0, 1.0, 0.0))), 0.0);
     float rimGain = (isHumanSkin ? 0.048 * specMicroOcc : (isFabricSheen ? 0.28 : 0.22)) * mix(1.0, 0.35, isInterior) * rimStoryMul;
     vec3 rimCol = mix(celRimBase * (0.40 + 0.60 * shadow), vec3(0.46, 0.30, 0.18), isInterior);
     if (isFabricSheen) rimCol = mix(rimCol, rimCol * 0.55 + fabricSheenCol * 0.60, 0.40);
     color += rimCol * rim * mix(rimDir, 0.45, isInterior) * rimGain * aoTerm;
   } else if (isCharAtlas < 0.5 && !isHumanSkin && !isEyeWet && !isHair) {
-    float moonSil = pow(1.0 - NdotV, mix(5.0, 3.6, duskF)) * max(dot(N, celDir), 0.0) * (1.0 - isInterior) * shadow;
+    float moonSil = safePow(1.0 - NdotV, mix(5.0, 3.6, duskF)) * max(dot(N, celDir), 0.0) * (1.0 - isInterior) * shadow;
     vec3 archRimCol = mix(vec3(0.28, 0.42, 0.72), mix(uCelestialColor * 0.30, vec3(1.58, 0.78, 0.42), duskF), sunVis);
     color += archRimCol * moonSil * mix(0.04, 0.16, duskF) * aoTerm * storyOutMul;
   }
@@ -2670,7 +2751,7 @@ void main() {
   // -------------------------------------------------------------------------
   float planarHeightFade = (1.0 - smoothstep(uWaterY + 0.05, uWaterY + 0.35, vWorldPos.y)) * (1.0 - skyCovered) * (1.0 - isInterior);
   if (puddle > 0.02 && planarHeightFade > 0.005 && uIsReflect < 0.5) {
-    vec3 Rdir = normalize(vec3(R.x, max(R.y, 0.02), R.z));
+    vec3 Rdir = safeNorm3(vec3(R.x, max(R.y, 0.02), R.z), vec3(0.0, 1.0, 0.0));
     vec4 rClip = uReflVP * vec4(uReflCamPos + Rdir * 52.0, 1.0);
     if (rClip.w > 0.05) {
       vec2 reflUv = (rClip.xy / rClip.w) * 0.5 + 0.5;
@@ -2680,8 +2761,8 @@ void main() {
         vec2 cUv = clamp(reflUv, vec2(0.003), vec2(0.997));
         vec3 reflCol = texture(uReflectTex, cUv).rgb;
         reflCol = 0.65 * reflCol + 0.35 * texture(uReflectTex, clamp(cUv + vec2(0.0, 0.005), vec2(0.003), vec2(0.997))).rgb;
-        float fPuddle = mix(0.24, 0.92, pow(1.0 - NdotV, 3.5));
-        color = mix(color, reflCol * 1.10, puddle * fPuddle * validUv * planarHeightFade * 0.84);
+        float fPuddle = mix(0.24, 0.92, safePow(1.0 - NdotV, 3.5));
+        color = mix(color, sanitizeHdr3(reflCol, 32.0) * 1.10, puddle * fPuddle * validUv * planarHeightFade * 0.84);
       }
     }
   }
@@ -2692,7 +2773,7 @@ void main() {
   if (isResWindow) {
     // Transmit dim parallax room & whisper-faint exterior-kissed pleated dark curtains behind glossy dark crown glass!
     // Unlit window interior cavity dims under Story Mode darkness while lit warm windows remain glowing beacons!
-    float fresTrans = 1.0 - (0.05 + 0.82 * pow(1.0 - NcoatDotV, 4.0));
+    float fresTrans = 1.0 - (0.05 + 0.82 * safePow(1.0 - NcoatDotV, 4.0));
     float unlitDarkMul = mix(mix(1.0, 0.14, storyDark), 1.0, smoothstep(0.02, 0.10, vTint.a));
     float dayWinEmScale = mix(1.0, 0.03, dayF) * mix(1.0, 0.68, duskF);
     vec3 curtainExteriorGlow = resWinCurtain * min(winExtSpill, vec3(1.2)) * 0.075 * mix(1.0, 0.12, dayF);
@@ -2773,7 +2854,7 @@ void main() {
   // Warm street-level architectural window glow reflection streak on rain-slicked cobblestones flanking buildings
   if (wetGroundMask > 0.05 && canyonEnclosure > 0.18 && nightF > 0.05) {
     float facadeProximity = smoothstep(0.22, 0.82, canyonEnclosure);
-    float grazingWin = pow(1.0 - NcoatDotV, 3.4);
+    float grazingWin = safePow(1.0 - NcoatDotV, 3.4);
     float winShimmer = 0.55 + 0.45 * smoothNoise(vWorldPos.xz * 0.42 + Ncoat.xz * 1.8);
     color += vec3(0.11, 0.068, 0.028) * (wetGroundMask * facadeProximity * grazingWin * winShimmer * mix(0.35, 1.0, puddleMirror) * nightF * (1.0 - storyDark * 0.45));
   }
@@ -2782,9 +2863,9 @@ void main() {
   if (uIsReflect < 0.5) {
     color += min(mieAirHalo, vec3(0.55));
     if (uLightningFlash > 0.005 && isInterior < 0.5) {
-      vec3 boltDir = normalize(uLightningPos - uCamPos);
-      float boltCos = max(dot(mieRayDir, boltDir), 0.0);
-      float stormMie = (0.15 + 0.85 * pow(boltCos, 4.0)) * clamp(dist * 0.018, 0.0, 1.0) * (1.0 - sheltered * 0.85);
+      vec3 boltDir = safeNorm3(uLightningPos - uCamPos, vec3(0.0, 1.0, 0.0));
+      float boltCos = clamp(dot(mieRayDir, boltDir), 0.0, 1.0);
+      float stormMie = (0.15 + 0.85 * safePow(boltCos, 4.0)) * clamp(dist * 0.018, 0.0, 1.0) * (1.0 - sheltered * 0.85);
       color += vec3(0.11, 0.16, 0.34) * uLightningFlash * stormMie;
     }
   }
@@ -2835,11 +2916,11 @@ void main() {
   // MRT Output: Att0.a carries uIsDynamic; keep residential crown glass panes glossy (roughness 0.024..0.20) so SSR reflects opposite alley!
   float emRoughGate = isResWindow ? 0.0 : step(0.3, vTint.a);
   float ssrRough = mix(roughness, 0.92, clamp(outFogAmt * 1.4 + emRoughGate, 0.0, 1.0));
-  vec3 Nssr = isResWindow ? N : normalize(mix(N, Ncoat, clamp(puddle * 0.98 + wallRunnelMask * 0.55 + wetness * 0.25, 0.0, 1.0)));
-  vec3 viewN = normalize((uViewMat * vec4(Nssr, 0.0)).xyz);
+  vec3 Nssr = isResWindow ? N : safeNorm3(mix(N, Ncoat, clamp(puddle * 0.98 + wallRunnelMask * 0.55 + wetness * 0.25, 0.0, 1.0)), Ngeom);
+  vec3 viewN = safeNorm3((uViewMat * vec4(Nssr, 0.0)).xyz, vec3(0.0, 0.0, 1.0));
 
-  fragColor = vec4(max(color, vec3(0.0)), uIsDynamic);
-  fragNormalRough = vec4(viewN * 0.5 + 0.5, clamp(ssrRough, 0.02, 1.0));
+  fragColor = vec4(sanitizeHdr3(color, 64.0), clamp(uIsDynamic, 0.0, 1.0));
+  fragNormalRough = vec4(clamp(viewN * 0.5 + 0.5, vec3(0.0), vec3(1.0)), clamp(ssrRough, 0.02, 1.0));
 }
 `;
 
@@ -2887,13 +2968,14 @@ uniform float uWeather;
 uniform float uFogDensity;
 uniform float uFogBoost;
 uniform float uStoryDark;
+${SAFE_MATH_GLSL}
 void main() {
   vec4 d = texture(uDecalAtlas, vUv);
   float alpha = d.a * max(vTint.a, 0.85);
   if (alpha < 0.02) discard;
   float sunVis = clamp(uDaylight + uDusk, 0.0, 1.0);
-  vec3 celDir = normalize(uCelestialDir);
-  vec3 N = normalize(vWorldNorm);
+  vec3 celDir = safeNorm3(uCelestialDir, vec3(0.0, 0.5, -0.866));
+  vec3 N = safeNorm3(vWorldNorm, vec3(0.0, 1.0, 0.0));
   vec3 albedo = d.rgb * vTint.rgb;
   float ndl = max(dot(N, celDir), 0.0);
   vec3 ambC = mix(vec3(0.07, 0.10, 0.17), uAmbientSky, sunVis);
@@ -2906,9 +2988,9 @@ void main() {
   fogAmt = max(fogAmt, smoothstep(700.0, 2400.0, dist));
   vec3 decFogCol = mix(mix(vec3(0.008, 0.016, 0.036), vec3(0.026, 0.048, 0.064), fogSurge * 0.90), uFogTint * 0.65, sunVis);
   col = mix(col, decFogCol, fogAmt);
-  vec3 vn = normalize((uViewMat * vec4(N, 0.0)).xyz);
-  fragColor = vec4(col, alpha);
-  fragNormalRough = vec4(vn * 0.5 + 0.5, 0.65);
+  vec3 vn = safeNorm3((uViewMat * vec4(N, 0.0)).xyz, vec3(0.0, 0.0, 1.0));
+  fragColor = vec4(sanitizeHdr3(col, 64.0), clamp(alpha, 0.0, 1.0));
+  fragNormalRough = vec4(clamp(vn * 0.5 + 0.5, vec3(0.0), vec3(1.0)), 0.65);
 }
 `;
 
@@ -2975,6 +3057,8 @@ uniform vec4 uLightPosRad[${MAX_LIGHTS}];
 uniform vec4 uLightColor[${MAX_LIGHTS}];
 
 const float PI = 3.14159265359;
+
+${SAFE_MATH_GLSL}
 
 float hash21(vec2 p) {
   p = fract(p * vec2(127.1, 311.7));
@@ -3110,8 +3194,8 @@ void main() {
     }
   }
 
-  vec3 N = normalize(vec3(rippleXZ.x, 1.0, rippleXZ.y));
-  float NdotV = max(dot(N, V), 0.001);
+  vec3 N = safeNorm3(vec3(rippleXZ.x, 1.0, rippleXZ.y), vec3(0.0, 1.0, 0.0));
+  float NdotV = clamp(dot(N, V), 0.001, 1.0);
 
   // Depth-based shoreline/quay/bridge-pier/gondola contact foam & Beer-Lambert absorption
   vec2 suv = gl_FragCoord.xy * uInvScreen;
@@ -3128,16 +3212,16 @@ void main() {
   vec2 reflUv = clamp(baseUv + distort, vec2(0.003), vec2(0.997));
 
   vec3 reflCol = (dist > 42.0)
-    ? texture(uReflectTex, reflUv).rgb
-    : (texture(uReflectTex, reflUv).rgb * 0.68
-       + texture(uReflectTex, clamp(reflUv + vec2(0.0, 0.006), vec2(0.003), vec2(0.997))).rgb * 0.32);
+    ? sanitizeHdr3(texture(uReflectTex, reflUv).rgb, 32.0)
+    : sanitizeHdr3(texture(uReflectTex, reflUv).rgb * 0.68
+       + texture(uReflectTex, clamp(reflUv + vec2(0.0, 0.006), vec2(0.003), vec2(0.997))).rgb * 0.32, 32.0);
 
   // Beer-Lambert Venetian lagoon absorption (midnight slate at Night -> sunlit emerald-jade in Day / bronze-teal at Dusk)
   float dayF = clamp(uDaylight, 0.0, 1.0);
   float duskF = clamp(uDusk, 0.0, 1.0);
   float sunVis = clamp(dayF + duskF, 0.0, 1.0);
   float nightF = clamp(1.0 - sunVis, 0.0, 1.0);
-  vec3 celDir = normalize(uCelestialDir);
+  vec3 celDir = safeNorm3(uCelestialDir, vec3(0.0, 0.5, -0.866));
 
   vec3 shallowTint = mix(mix(vec3(0.0065, 0.0115, 0.0090), vec3(0.018, 0.032, 0.038), duskF), vec3(0.034, 0.094, 0.078), dayF);
   vec3 deepWater = mix(mix(vec3(0.0018, 0.0042, 0.0075), vec3(0.007, 0.015, 0.030), duskF), vec3(0.012, 0.044, 0.066), dayF);
@@ -3148,28 +3232,29 @@ void main() {
   vec3 waterBody = mix(deepWater, shallowTint + caustTint * caust, clamp(absorb.g * 0.72, 0.0, 1.0)) * wallShadowEdge;
 
   // True physical water F0 = 0.0204 grazing Fresnel reflection curve
-  float fresnel = mix(0.08, 0.97, pow(1.0 - NdotV, 4.4));
+  float fresnel = mix(0.08, 0.97, safePow(1.0 - NdotV, 4.4));
   vec3 color = mix(waterBody, reflCol * mix(1.08, 1.14, dayF), fresnel * mix(0.52, 1.0, wallShadowEdge));
 
   float storyDark = clamp(uStoryDark, 0.0, 1.0) * nightF;
   float storySkyMul = mix(1.0, 0.07, storyDark);
-  vec3 Hm = normalize(V + celDir);
-  float moonSpec = ggxWater(max(dot(N, Hm), 0.0), 0.070) * 0.24 + ggxWater(max(dot(N, Hm), 0.0), 0.21) * 0.09;
+  vec3 Hm = safeNorm3(V + celDir, N);
+  float moonSpec = ggxWater(clamp(dot(N, Hm), 0.0, 1.0), 0.070) * 0.24 + ggxWater(clamp(dot(N, Hm), 0.0, 1.0), 0.21) * 0.09;
   color += mix(vec3(0.76, 0.94, 1.38), uCelestialColor * 1.12, sunVis) * moonSpec * (0.42 + 0.58 * fresnel) * storySkyMul;
 
   if (uLightningFlash > 0.005) {
     vec3 lVec = uLightningPos - vWorldPos;
     vec3 Lbolt = lVec / max(length(lVec), 0.1);
-    vec3 Hbolt = normalize(V + Lbolt);
-    float boltSpec = ggxWater(max(dot(N, Hbolt), 0.0), 0.075) * 0.48 + ggxWater(max(dot(N, Hbolt), 0.0), 0.24) * 0.18;
+    vec3 Hbolt = safeNorm3(V + Lbolt, N);
+    float boltSpec = ggxWater(clamp(dot(N, Hbolt), 0.0, 1.0), 0.075) * 0.48 + ggxWater(clamp(dot(N, Hbolt), 0.0, 1.0), 0.24) * 0.18;
     color += vec3(0.74, 0.88, 1.48) * uLightningFlash * (boltSpec + 0.11 * fresnel);
   }
 
   vec3 foamLight = vec3(0.0);
   // View-aligned horizontal tangent frame stretches streetlamp & window reflections along the viewer's sightline from any angle!
-  vec3 Twater = normalize(vec3(V.x, 0.0, V.z) + vec3(1e-4, 0.0, 0.0));
-  Twater = normalize(Twater - N * dot(N, Twater));
-  vec3 Bwater = normalize(cross(N, Twater));
+  vec3 hWaterFwd = safeNorm3(vec3(V.x, 0.0, V.z), vec3(0.0, 0.0, -1.0));
+  vec3 fbWaterT = abs(N.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0);
+  vec3 Twater = safeNorm3(hWaterFwd - N * dot(N, hWaterFwd), fbWaterT);
+  vec3 Bwater = safeNorm3(cross(N, Twater), vec3(0.0, 0.0, 1.0));
   int cnt = dist < 118.0 ? min(uLightCount, 14) : 0;
   for (int i = 0; i < 14; i++) {
     if (i >= cnt) break;
@@ -3187,14 +3272,14 @@ void main() {
     float win = clamp(1.0 - ratio * ratio * ratio * ratio, 0.0, 1.0);
     float atten = (win * win) / (0.88 + 0.026 * d2);
 
-    vec3 H = normalize(V + L);
-    float NdotHw = max(dot(N, H), 0.0);
+    vec3 H = safeNorm3(V + L, N);
+    float NdotHw = clamp(dot(N, H), 0.0, 1.0);
     float TdotHw = dot(Twater, H);
     float BdotHw = dot(Bwater, H);
     float specAniso = ggxWaterAniso(NdotHw, TdotHw, BdotHw, 0.30, 0.042);
     float specCore  = ggxWater(NdotHw, 0.072);
     float specBroad = (i < 6) ? ggxWater(NdotHw, 0.22) : 0.0;
-    float fSpec = 0.022 + 0.978 * pow(1.0 - max(dot(H, V), 0.0), 4.6);
+    float fSpec = 0.022 + 0.978 * safePow(1.0 - clamp(dot(H, V), 0.0, 1.0), 4.6);
     vec3 lRad = uLightColor[i].rgb * uLightColor[i].a * atten;
     color += lRad * ((specAniso * 0.46 + specCore * 0.24 + specBroad * 0.09) * mix(0.45, 1.15, fSpec));
     foamLight += lRad * 0.15;
@@ -3233,10 +3318,10 @@ void main() {
   fogCol = mix(fogCol, silverTealFog, fogSurge * 0.88);
   color = mix(color, fogCol, fogAmt);
 
-  vec3 viewN = normalize((uViewMat * vec4(N, 0.0)).xyz);
+  vec3 viewN = safeNorm3((uViewMat * vec4(N, 0.0)).xyz, vec3(0.0, 0.0, 1.0));
   // Output alpha = 0.65 so TAA treats animated ripples/spec glints responsively without ghosting!
-  fragColor = vec4(max(color, vec3(0.0)), 0.65);
-  fragNormalRough = vec4(viewN * 0.5 + 0.5, 0.96);
+  fragColor = vec4(sanitizeHdr3(color, 64.0), 0.65);
+  fragNormalRough = vec4(clamp(viewN * 0.5 + 0.5, vec3(0.0), vec3(1.0)), 0.96);
 }
 `;
 
@@ -3254,6 +3339,8 @@ uniform sampler2D uNormalRoughTex;
 uniform mat4 uProj;
 uniform mat4 uInvProj;
 uniform int uTaps;
+
+${SAFE_MATH_GLSL}
 
 vec3 viewPosFromDepth(vec2 uv, float depth) {
   vec4 clip = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
@@ -3273,10 +3360,10 @@ void main() {
     fragColor = vec4(1.0);
     return;
   }
-  vec3 vn = normalize(texture(uNormalRoughTex, vUv).xyz * 2.0 - 1.0);
+  vec3 vn = safeNorm3(texture(uNormalRoughTex, vUv).xyz * 2.0 - 1.0, vec3(0.0, 0.0, 1.0));
 
-  vec3 refUp = abs(vn.z) < 0.96 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
-  vec3 vt = normalize(cross(refUp, vn));
+  vec3 refUp = abs(vn.z) < 0.95 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+  vec3 vt = safeNorm3(cross(refUp, vn), vec3(1.0, 0.0, 0.0));
   vec3 vb = cross(vn, vt);
 
   float rot = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
@@ -3394,6 +3481,8 @@ uniform mat4 uProj;
 uniform mat4 uInvProj;
 uniform int uMaxSteps;
 
+${SAFE_MATH_GLSL}
+
 vec3 viewPosFromDepth(vec2 uv, float depth) {
   vec4 clip = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
   vec4 vp = uInvProj * clip;
@@ -3419,9 +3508,9 @@ void main() {
     fragColor = vec4(0.0);
     return;
   }
-  vec3 vn = normalize(nr.xyz * 2.0 - 1.0);
-  vec3 V = normalize(vp);
-  vec3 R = normalize(reflect(V, vn));
+  vec3 vn = safeNorm3(nr.xyz * 2.0 - 1.0, vec3(0.0, 0.0, 1.0));
+  vec3 V = safeNorm3(vp, vec3(0.0, 0.0, -1.0));
+  vec3 R = safeNorm3(reflect(V, vn), vec3(0.0, 0.0, 1.0));
 
   float backFade = smoothstep(0.45, -0.05, R.z);
   if (backFade < 0.01) {
@@ -3485,12 +3574,12 @@ void main() {
     return;
   }
 
-  vec3 reflCol = min(texture(uSceneColorTex, hitUv).rgb, vec3(6.5));
+  vec3 reflCol = sanitizeHdr3(texture(uSceneColorTex, hitUv).rgb, 6.5);
   vec2 edgeD = min(hitUv, 1.0 - hitUv);
   float edgeFade = smoothstep(0.0, 0.11, min(edgeD.x, edgeD.y));
   float roughFade = smoothstep(0.24, 0.04, rough);
   float distFade = 1.0 - smoothstep(0.68, 1.0, hitDistFrac);
-  float confidence = clamp(edgeFade * roughFade * distFade * backFade, 0.0, 1.0);
+  float confidence = sanitizeFloat(edgeFade * roughFade * distFade * backFade, 0.0, 0.0, 1.0);
 
   fragColor = vec4(reflCol, confidence);
 }
@@ -3533,6 +3622,7 @@ uniform vec3 uLightningPos;
 uniform float uIsPreview;
 uniform int uSteps;
 
+${SAFE_MATH_GLSL}
 ${SKY_OCC_GLSL}
 
 float hgPhase(float cosTheta, float g) {
@@ -3642,9 +3732,9 @@ void main() {
 
   float sunVis = clamp(uDaylight + uDusk, 0.0, 1.0);
   float nightF = clamp(1.0 - sunVis, 0.0, 1.0);
-  vec3 celDir = normalize(uCelestialDir);
-  float normScatter = (scatterSum / fSteps) * (maxMarch * 0.0155) * mistScale;
-  float cosTheta = dot(rayDir, celDir);
+  vec3 celDir = safeNorm3(uCelestialDir, vec3(0.0, 0.5, -0.866));
+  float normScatter = (scatterSum / max(fSteps, 1.0)) * (maxMarch * 0.0155) * mistScale;
+  float cosTheta = clamp(dot(rayDir, celDir), -1.0, 1.0);
   float phase = mix(0.24, 1.0, clamp(hgPhase(cosTheta, 0.58) * 1.45, 0.0, 2.2));
   float audioLift = 1.0 + 0.24 * uPiano + 0.16 * uBass;
 
@@ -3655,15 +3745,15 @@ void main() {
   float moonShaftGlow = mix(clamp(uMoonGlow, 0.35, 1.85) * mix(1.0, 0.07, clamp(uStoryDark, 0.0, 1.0) * nightF), 1.0, uInCathedral);
   vec3 moonShaftCol = shaftTint * normScatter * phase * audioLift * mix(0.36, 0.52, uInCathedral) * moonShaftGlow;
   if (uInCathedral > 0.5) {
-    vec3 cathVol = (cathJewelSum / fSteps) * (maxMarch * 0.013) * audioLift * 0.52;
+    vec3 cathVol = (cathJewelSum / max(fSteps, 1.0)) * (maxMarch * 0.013) * audioLift * 0.52;
     moonShaftCol += cathVol;
   } else if (uLightningFlash > 0.005) {
     // Volumetric Mie storm-lightning air-column scatter around Gothic spires & canal alleys
-    vec3 boltDir = normalize(uLightningPos - uCamPos);
-    float boltPhase = clamp(hgPhase(dot(rayDir, boltDir), 0.66) * 1.35, 0.12, 2.4);
+    vec3 boltDir = safeNorm3(uLightningPos - uCamPos, vec3(0.0, 1.0, 0.0));
+    float boltPhase = clamp(hgPhase(clamp(dot(rayDir, boltDir), -1.0, 1.0), 0.66) * 1.35, 0.12, 2.4);
     moonShaftCol += vec3(0.26, 0.36, 0.72) * normScatter * boltPhase * uLightningFlash * 0.54;
   }
-  fragColor = vec4(min(moonShaftCol, vec3(0.72)), 1.0);
+  fragColor = vec4(sanitizeHdr3(moonShaftCol, 0.72), 1.0);
 }
 `;
 
@@ -3691,6 +3781,8 @@ uniform float uEnableSsao;
 uniform float uEnableSsr;
 uniform float uEnableGodRays;
 uniform int uContactSteps;
+
+${SAFE_MATH_GLSL}
 
 float linZ(float d) {
   float z = d * 2.0 - 1.0;
@@ -3745,8 +3837,8 @@ float computeContactShadow(vec3 vp, vec3 vn, vec3 lightDirView, int steps) {
 
 void main() {
   vec4 sceneSample = texture(uSceneColorTex, vUv);
-  vec3 col = sceneSample.rgb;
-  float dynMask = sceneSample.a;
+  vec3 col = sanitizeHdr3(sceneSample.rgb, 64.0);
+  float dynMask = sanitizeFloat(sceneSample.a, 0.0, 0.0, 1.0);
   float depth = texture(uDepthTex, vUv).r;
   bool isSky = depth >= 0.9999;
 
@@ -3764,9 +3856,9 @@ void main() {
 
   if (!isSky) {
     vec4 nr = texture(uNormalRoughTex, vUv);
-    rough = nr.a;
+    rough = sanitizeFloat(nr.a, 0.9, 0.02, 1.0);
     vp = viewPosFromDepth(vUv, depth);
-    vn = normalize(nr.xyz * 2.0 - 1.0);
+    vn = safeNorm3(nr.xyz * 2.0 - 1.0, vec3(0.0, 0.0, 1.0));
   }
 
   if (needHalfUp && !isSky) {
@@ -3793,8 +3885,8 @@ void main() {
       depthWeights[k] = bWeights[k] * wD;
       if (uEnableSsao > 0.5 || (uEnableSsr > 0.5 && rough < 0.24)) {
         vec4 nrK = texture(uNormalRoughTex, tapUvs[k]);
-        vec3 vnK = normalize(nrK.xyz * 2.0 - 1.0);
-        float wN = pow(max(dot(vn, vnK), 0.0), 6.0) + 0.01;
+        vec3 vnK = safeNorm3(nrK.xyz * 2.0 - 1.0, vec3(0.0, 0.0, 1.0));
+        float wN = safePow(clamp(dot(vn, vnK), 0.0, 1.0), 6.0) + 0.01;
         jointWeights[k] = depthWeights[k] * wN;
         ssrWeights[k] = jointWeights[k] * smoothstep(0.26, 0.06, nrK.a);
       } else {
@@ -3853,11 +3945,11 @@ void main() {
       float ssrA = (ssrAlphaW > 1e-4) ? (ssrAlphaSum / ssrAlphaW) : fallbackSsr.a;
       vec3 ssrRgb = (ssrColW > 1e-4) ? (ssrColSum / ssrColW) : fallbackSsr.rgb;
       if (ssrA > 0.005) {
-        float NdotV = max(dot(vn, normalize(-vp)), 0.001);
+        float NdotV = clamp(dot(vn, safeNorm3(-vp, vec3(0.0, 0.0, 1.0))), 0.001, 1.0);
         float midFloor = mix(0.18, 0.44, smoothstep(0.10, 0.02, rough));
-        float fresnel = mix(midFloor, 0.94, pow(1.0 - NdotV, 3.6));
+        float fresnel = mix(midFloor, 0.94, safePow(1.0 - NdotV, 3.6));
         float ssrWeight = ssrA * fresnel * smoothstep(0.22, 0.03, rough) * 0.94;
-        col = mix(col, ssrRgb * 1.20, clamp(ssrWeight, 0.0, 0.90));
+        col = mix(col, sanitizeHdr3(ssrRgb, 12.0) * 1.20, clamp(ssrWeight, 0.0, 0.90));
       }
     }
   }
@@ -3865,22 +3957,22 @@ void main() {
   // 4. Depth-Aware Bilateral-Upsampled Shadow-Mapped Volumetric Moonbeam God-Rays (zero spire halo bleed!)
   if (uEnableGodRays > 0.5) {
     if (isSky) {
-      col += texture(uGodRayTex, vUv).rgb;
+      col += sanitizeHdr3(texture(uGodRayTex, vUv).rgb, 2.0);
     } else {
       vec3 grSum = vec3(0.0);
       float wSum = 0.0;
       for (int k = 0; k < 4; k++) {
         float w = depthWeights[k];
-        grSum += texture(uGodRayTex, tapUvs[k]).rgb * w;
+        grSum += sanitizeHdr3(texture(uGodRayTex, tapUvs[k]).rgb, 2.0) * w;
         wSum += w;
       }
-      vec3 grCol = (wSum > 1e-4) ? (grSum / wSum) : texture(uGodRayTex, vUv).rgb;
+      vec3 grCol = (wSum > 1e-4) ? (grSum / wSum) : sanitizeHdr3(texture(uGodRayTex, vUv).rgb, 2.0);
       col += grCol;
     }
   }
 
   // Preserve uIsDynamic flag in alpha for TAA anti-ghosting!
-  fragColor = vec4(max(col, vec3(0.0)), dynMask);
+  fragColor = vec4(sanitizeHdr3(col, 64.0), dynMask);
 }
 `;
 
@@ -3950,12 +4042,13 @@ uniform int uLightCount;
 uniform vec4 uLightPosRad[${MAX_LIGHTS}];
 uniform vec4 uLightColor[${MAX_LIGHTS}];
 
+${SAFE_MATH_GLSL}
 ${SKY_OCC_GLSL}
 
 void main() {
   if (uIsReflect > 0.5 && vWorldPos.y < uWaterY - 0.05) discard;
 
-  vec3 Ngeom = normalize(vWorldNorm);
+  vec3 Ngeom = safeNorm3(vWorldNorm, vec3(0.0, 1.0, 0.0));
   if (!gl_FrontFacing) Ngeom = -Ngeom;
 
   vec2 dripN = vec2(0.0);
@@ -3964,18 +4057,18 @@ void main() {
     vec2 dripUv = vec2(vUv.x * 3.0, vUv.y * 1.4 - uTime * 0.26);
     dripN = (texture(uRainNormalTex, dripUv).xy * 2.0 - 1.0) * (0.10 * glassRain);
   }
-  vec3 N = normalize(Ngeom + vec3(dripN.x, -abs(dripN.y) * 0.3, dripN.y));
+  vec3 N = safeNorm3(Ngeom + vec3(dripN.x, -abs(dripN.y) * 0.3, dripN.y), Ngeom);
 
   vec3 viewVec = uCamPos - vWorldPos;
   float dist = length(viewVec);
-  vec3 V = viewVec / max(dist, 1e-4);
-  float NdotV = max(dot(N, V), 0.001);
+  vec3 V = (dist > 1e-4) ? (viewVec / dist) : vec3(0.0, 0.0, 1.0);
+  float NdotV = clamp(dot(N, V), 0.001, 1.0);
 
-  float fresnel = mix(0.08, 0.90, pow(1.0 - NdotV, 3.8));
+  float fresnel = mix(0.08, 0.90, safePow(1.0 - NdotV, 3.8));
   vec3 R = reflect(-V, N);
 
   float sunVis = clamp(uDaylight + uDusk, 0.0, 1.0);
-  vec3 celDir = normalize(uCelestialDir);
+  vec3 celDir = safeNorm3(uCelestialDir, vec3(0.0, 0.5, -0.866));
 
   // Procedural sky/celestial/horizon gradient + rain-streak refraction on vertical windows
   float skyH = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
@@ -4003,8 +4096,8 @@ void main() {
     }
   }
 
-  vec3 Hm = normalize(V + celDir);
-  float moonSpec = pow(max(dot(N, Hm), 0.0), 140.0) * 1.75 + pow(max(dot(N, Hm), 0.0), 22.0) * 0.24;
+  vec3 Hm = safeNorm3(V + celDir, N);
+  float moonSpec = safePow(clamp(dot(N, Hm), 0.0, 1.0), 140.0) * 1.75 + safePow(clamp(dot(N, Hm), 0.0, 1.0), 22.0) * 0.24;
   float roofY = sampleRoofY(uSkyOccTex, vWorldPos.xz);
   float glassCovered = smoothstep(0.35, 1.0, roofY - vWorldPos.y);
 
@@ -4029,9 +4122,9 @@ void main() {
     float ratio = d / rad;
     float win = clamp(1.0 - ratio * ratio * ratio * ratio, 0.0, 1.0);
     vec3 L = Lv / max(d, 0.001);
-    vec3 H = normalize(V + L);
+    vec3 H = safeNorm3(V + L, N);
     float att = (win * win) / (1.0 + 0.08 * d2);
-    ptSpec += uLightColor[i].rgb * uLightColor[i].a * pow(max(dot(N, H), 0.0), 96.0) * att * domainW * 0.78;
+    ptSpec += uLightColor[i].rgb * uLightColor[i].a * safePow(clamp(dot(N, H), 0.0, 1.0), 96.0) * att * domainW * 0.78;
   }
 
   vec3 glassTint = mix(vec3(0.022, 0.034, 0.050), mix(uSkyHorizon * 0.12, uSkyZenith * 0.16, 0.5), sunVis) * max(vTint.rgb, vec3(0.35));
@@ -4039,8 +4132,8 @@ void main() {
   if (uLightningFlash > 0.005) {
     vec3 lVec = uLightningPos - vWorldPos;
     vec3 Lbolt = lVec / max(length(lVec), 0.1);
-    vec3 Hbolt = normalize(V + Lbolt);
-    float boltSpec = pow(max(dot(N, Hbolt), 0.0), 80.0) * 1.45 + pow(max(dot(N, Hbolt), 0.0), 16.0) * 0.25;
+    vec3 Hbolt = safeNorm3(V + Lbolt, N);
+    float boltSpec = safePow(clamp(dot(N, Hbolt), 0.0, 1.0), 80.0) * 1.45 + safePow(clamp(dot(N, Hbolt), 0.0, 1.0), 16.0) * 0.25;
     col += vec3(0.72, 0.85, 1.35) * uLightningFlash * (boltSpec + 0.12 * fresnel) * (1.0 - glassCovered * 0.6);
   }
   col += vTint.rgb * vTint.a * 0.85;
@@ -4062,7 +4155,7 @@ void main() {
 
   // Crystal-clear see-through at normal incidence so real lit interiors & Conservatory roses shine through!
   float alpha = clamp(mix(0.24, 0.84, fresnel), 0.20, 0.86);
-  fragColor = vec4(max(col, vec3(0.0)), alpha);
+  fragColor = vec4(sanitizeHdr3(col, 64.0), alpha);
 }
 `;
 
@@ -4084,7 +4177,8 @@ out float vT;
 
 void main() {
   float t = aConeVert.y;
-  vec3 axis = normalize(aInstDirTop.xyz);
+  float axLen = length(aInstDirTop.xyz);
+  vec3 axis = (axLen > 1e-4) ? (aInstDirTop.xyz / axLen) : vec3(0.0, -1.0, 0.0);
   vec3 refVec = abs(axis.y) < 0.96 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
   vec3 right = normalize(cross(refVec, axis));
   vec3 up = cross(axis, right);
@@ -4094,7 +4188,9 @@ void main() {
   vec3 wp = aInstPosH.xyz + axis * (t * aInstPosH.w) + radial * rad;
 
   float slope = (aInstColR.w * (1.0 - aInstDirTop.w)) / max(aInstPosH.w, 0.5);
-  vec3 n = normalize(radial - axis * slope);
+  vec3 rawN = radial - axis * slope;
+  float nL = length(rawN);
+  vec3 n = (nL > 1e-4) ? (rawN / nL) : radial;
 
   vWorldPos = wp;
   vNormal = n;
@@ -4131,6 +4227,7 @@ uniform float uRainDensity;
 uniform float uLightningFlash;
 uniform float uLampScale;
 
+${SAFE_MATH_GLSL}
 ${SKY_OCC_GLSL}
 
 float linearizeDepth(float d) {
@@ -4170,11 +4267,11 @@ void main() {
 
   float fogSurge = smoothstep(1.25, 2.55, uFogBoost);
   // Back-face culled cone with smooth Fresnel radial falloff + warm atmospheric Mie emitter-head glow halo!
-  float nDotV = max(dot(normalize(vNormal), V), 0.0);
-  float edgeFade = pow(nDotV, mix(mix(2.05, 1.38, fogSurge), 1.60, uInCathedral));
-  float vertFade = smoothstep(0.0, 0.12, vT) * pow(max(1.0 - vT, 0.0), mix(1.38, 1.12, uInCathedral));
+  float nDotV = clamp(dot(safeNorm3(vNormal, V), V), 0.0, 1.0);
+  float edgeFade = safePow(nDotV, mix(mix(2.05, 1.38, fogSurge), 1.60, uInCathedral));
+  float vertFade = smoothstep(0.0, 0.12, vT) * safePow(max(1.0 - vT, 0.0), mix(1.38, 1.12, uInCathedral));
   // Rich Henyey-Greenstein / Mie scattering halo bulb right around the warm streetlamp globe / stained-glass lancet apex
-  float apexMieHalo = exp(-vT * 4.8) * smoothstep(0.0, 0.035, vT) * pow(nDotV, 1.24) * mix(0.68, 0.24, uInCathedral);
+  float apexMieHalo = exp(-vT * 4.8) * smoothstep(0.0, 0.035, vT) * safePow(nDotV, 1.24) * mix(0.68, 0.24, uInCathedral);
   float coneProfile = edgeFade * vertFade + apexMieHalo;
   float camFade = smoothstep(mix(0.85, 0.35, uInCathedral), mix(3.6, 2.2, uInCathedral), camDist) * smoothstep(280.0, 110.0, camDist);
 
@@ -4201,8 +4298,8 @@ void main() {
   float fogScale = mix(0.135 + 0.155 * uFogDensity, 0.175 + 0.195 * uFogDensity, fogSurge);
   float crimsonLift = mix(1.0, 1.52, isCrimsonCone);
   float lampVis = mix(clamp(uLampScale, 0.0, 1.0), 1.0, max(max(uInCathedral, uCamIndoor), isCrimsonCone));
-  float intensity = coneProfile * camFade * swirl * softDepth * roofKill * fogScale * coneWeatherBoost * cathBoost * lampVis * crimsonLift;
-  fragColor = vec4(vColor * intensity, intensity);
+  float intensity = sanitizeFloat(coneProfile * camFade * swirl * softDepth * roofKill * fogScale * coneWeatherBoost * cathBoost * lampVis * crimsonLift, 0.0, 0.0, 8.0);
+  fragColor = vec4(sanitizeHdr3(vColor * intensity, 24.0), clamp(intensity, 0.0, 1.0));
 }
 `;
 
@@ -5142,7 +5239,7 @@ void main() {
   if (vAlpha < 0.005) discard;
   float across = vUv.x * 2.0 - 1.0;
   float radial = exp(-across * across * 8.0);
-  float along = pow(sin(clamp(vUv.y, 0.0, 1.0) * PI), 1.2);
+  float along = pow(max(sin(clamp(vUv.y, 0.0, 1.0) * PI), 0.0), 1.2);
   float shape = radial * along;
   if (shape < 0.01) discard;
   float a = shape * vAlpha;
@@ -5249,7 +5346,7 @@ void main() {
   float NdotL = dot(N, uMoonDir);
   float frontLight = max(NdotL, 0.0);
   float backScatter = max(-NdotL, 0.0) * 0.45;
-  float rim = pow(1.0 - max(dot(N, V), 0.0), 2.8);
+  float rim = pow(max(1.0 - clamp(dot(N, V), 0.0, 1.0), 0.0), 2.8);
 
   float moonPetalGain = 1.0 + clamp(uPetalBoost - 0.35, 0.0, 1.0) * 0.65;
   vec3 lightSum = vec3(0.12, 0.17, 0.27)
@@ -5565,7 +5662,9 @@ void main() {
   vec3 V = toCam / max(dist, 1e-4);
 
   // Smoothly fade edge-on crossed planes so no hard planar intersection seams appear
-  float viewFade = pow(clamp(abs(dot(normalize(vNormal), V)), 0.0, 1.0), 0.72);
+  float nLenF = length(vNormal);
+  vec3 fNorm = (nLenF > 1e-4) ? (vNormal / nLenF) : V;
+  float viewFade = pow(clamp(abs(dot(fNorm, V)), 0.0, 1.0), 0.72);
   float distFade = smoothstep(0.35, 1.0, dist) * smoothstep(64.0, 42.0, dist);
   if (viewFade * distFade < 0.01) discard;
 
@@ -5663,6 +5762,8 @@ uniform vec4 uLightColor[${MAX_LIGHTS}];
 
 const float PI = 3.14159265359;
 
+${SAFE_MATH_GLSL}
+
 float distGGX(float NdotH, float rough) {
   float a = rough * rough;
   float a2 = a * a;
@@ -5681,11 +5782,11 @@ void main() {
   float hD = dot(texture(uEpitaphTex, vUv - vec2(0.0, eps.y)).rgb, vec3(0.3, 0.6, 0.1));
   float hU = dot(texture(uEpitaphTex, vUv + vec2(0.0, eps.y)).rgb, vec3(0.3, 0.6, 0.1));
 
-  vec3 Ngeom = normalize(vWorldNorm);
+  vec3 Ngeom = safeNorm3(vWorldNorm, vec3(0.0, 0.0, 1.0));
   vec3 refUp = abs(Ngeom.y) < 0.96 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-  vec3 T = normalize(cross(refUp, Ngeom));
+  vec3 T = safeNorm3(cross(refUp, Ngeom), vec3(1.0, 0.0, 0.0));
   vec3 B = cross(Ngeom, T);
-  vec3 N = normalize(Ngeom + T * ((hL - hR) * 1.85) + B * ((hD - hU) * 1.85));
+  vec3 N = safeNorm3(Ngeom + T * ((hL - hR) * 1.85) + B * ((hD - hU) * 1.85), Ngeom);
 
   float goldMask = smoothstep(0.28, 0.66, dot(texCol, vec3(0.45, 0.40, 0.15)));
   float metallic = mix(0.76, 0.94, goldMask);
@@ -5693,15 +5794,15 @@ void main() {
 
   vec3 viewVec = uCamPos - vWorldPos;
   float dist = length(viewVec);
-  vec3 V = viewVec / max(dist, 1e-4);
-  float NdotV = max(dot(N, V), 0.001);
+  vec3 V = (dist > 1e-4) ? (viewVec / dist) : vec3(0.0, 0.0, 1.0);
+  float NdotV = clamp(dot(N, V), 0.001, 1.0);
   vec3 F0 = mix(vec3(0.04), texCol, metallic);
 
   // Celestial light (moon at Night -> sun at Day/Dusk)
   float sunVis = clamp(uDaylight + uDusk, 0.0, 1.0);
-  vec3 celDir = normalize(uCelestialDir);
+  vec3 celDir = safeNorm3(uCelestialDir, vec3(0.0, 0.5, -0.866));
   float NdotLm = max(dot(N, celDir), 0.0);
-  vec3 Hm = normalize(V + celDir);
+  vec3 Hm = safeNorm3(V + celDir, N);
   float Dm = distGGX(max(dot(N, Hm), 0.0), roughness);
   vec3 Fm = F0 + (1.0 - F0) * pow(clamp(1.0 - max(dot(Hm, V), 0.0), 0.0, 1.0), 5.0);
   vec3 celRad = mix(vec3(0.66, 0.84, 1.24) * 1.45, uCelestialColor, sunVis);
@@ -5724,15 +5825,15 @@ void main() {
     float ratio = d / rad;
     float win = clamp(1.0 - ratio * ratio * ratio * ratio, 0.0, 1.0);
     float att = (win * win) / (1.0 + 0.12 * d2);
-    vec3 H = normalize(V + L);
-    float D = distGGX(max(dot(N, H), 0.0), roughness);
-    vec3 F = F0 + (1.0 - F0) * pow(clamp(1.0 - max(dot(H, V), 0.0), 0.0, 1.0), 5.0);
+    vec3 H = safeNorm3(V + L, N);
+    float D = distGGX(clamp(dot(N, H), 0.0, 1.0), roughness);
+    vec3 F = F0 + (1.0 - F0) * safePow(1.0 - clamp(dot(H, V), 0.0, 1.0), 5.0);
     vec3 radCol = uLightColor[i].rgb * uLightColor[i].a * att;
     Lo += ((1.0 - F) * (1.0 - metallic) * texCol / PI + (D * F * 0.25)) * ndl * radCol;
   }
 
   if (uLightningFlash > 0.005) {
-    vec3 Lbolt = normalize(uLightningPos - vWorldPos);
+    vec3 Lbolt = safeNorm3(uLightningPos - vWorldPos, vec3(0.0, 1.0, 0.0));
     float ndlb = max(dot(N, Lbolt), 0.0);
     Lo += texCol * vec3(0.65, 0.78, 1.32) * uLightningFlash * ndlb * 0.55;
   }
@@ -5751,9 +5852,9 @@ void main() {
   vec3 fogCol = mix(mix(vec3(0.016, 0.029, 0.060), vec3(0.068, 0.118, 0.138), fogSurge * 0.92), uFogTint * 0.65, sunVis);
   color = mix(color, fogCol, fogAmt);
 
-  vec3 vn = normalize((uViewMat * vec4(N, 0.0)).xyz);
-  fragColor = vec4(max(color, vec3(0.0)), 0.0);
-  fragNormalRough = vec4(vn * 0.5 + 0.5, roughness);
+  vec3 vn = safeNorm3((uViewMat * vec4(N, 0.0)).xyz, vec3(0.0, 0.0, 1.0));
+  fragColor = vec4(sanitizeHdr3(color, 64.0), 0.0);
+  fragNormalRough = vec4(clamp(vn * 0.5 + 0.5, vec3(0.0), vec3(1.0)), roughness);
 }
 `;
 
@@ -6015,7 +6116,9 @@ void main() {
   vec3 toCam = uCamPos - vWorldPos;
   float camDist = length(toCam);
   vec3 V = toCam / max(camDist, 1e-4);
-  float ndv = abs(dot(normalize(vWorldNorm), V));
+  float nLenB = length(vWorldNorm);
+  vec3 nB = (nLenB > 1e-4) ? (vWorldNorm / nLenB) : V;
+  float ndv = clamp(abs(dot(nB, V)), 0.0, 1.0);
 
   float softDepth = 1.0;
   if (uHasSoftDepth > 0.5) {
@@ -6080,6 +6183,8 @@ uniform mat4 uPrevViewProjUnjittered;
 uniform vec2 uTexelSize;
 uniform float uResetHistory;
 
+${SAFE_MATH_GLSL}
+
 vec3 rgbToYCoCg(vec3 c) {
   return vec3(
      0.25 * c.r + 0.5 * c.g + 0.25 * c.b,
@@ -6127,22 +6232,22 @@ vec3 sampleHistoryCatmullRom(sampler2D tex, vec2 uv, vec2 texelSize) {
   vec2 tc12 = clamp((tc1 + offset12) * texelSize, vec2(0.001), vec2(0.999));
 
   vec3 res = vec3(0.0);
-  res += texture(tex, vec2(tc12.x, tc0.y)).rgb * (w12.x * w0.y);
-  res += texture(tex, vec2(tc0.x,  tc12.y)).rgb * (w0.x  * w12.y);
-  res += texture(tex, vec2(tc12.x, tc12.y)).rgb * (w12.x * w12.y);
-  res += texture(tex, vec2(tc3.x,  tc12.y)).rgb * (w3.x  * w12.y);
-  res += texture(tex, vec2(tc12.x, tc3.y)).rgb * (w12.x * w3.y);
+  res += sanitizeHdr3(texture(tex, vec2(tc12.x, tc0.y)).rgb, 64.0) * (w12.x * w0.y);
+  res += sanitizeHdr3(texture(tex, vec2(tc0.x,  tc12.y)).rgb, 64.0) * (w0.x  * w12.y);
+  res += sanitizeHdr3(texture(tex, vec2(tc12.x, tc12.y)).rgb, 64.0) * (w12.x * w12.y);
+  res += sanitizeHdr3(texture(tex, vec2(tc3.x,  tc12.y)).rgb, 64.0) * (w3.x  * w12.y);
+  res += sanitizeHdr3(texture(tex, vec2(tc12.x, tc3.y)).rgb, 64.0) * (w12.x * w3.y);
   float wSum = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
-  return max(res / max(wSum, 1e-4), vec3(0.0));
+  return sanitizeHdr3(res / max(wSum, 1e-4), 64.0);
 }
 
 // Fast FXAA edge pass used cleanly on first frame / teleport cut frames so Frame 0 has zero jaggies!
 vec3 quickFxaa(vec2 uv) {
-  vec3 cM  = texture(uCurTex, uv).rgb;
-  vec3 cNW = texture(uCurTex, uv + vec2(-uTexelSize.x,  uTexelSize.y)).rgb;
-  vec3 cNE = texture(uCurTex, uv + vec2( uTexelSize.x,  uTexelSize.y)).rgb;
-  vec3 cSW = texture(uCurTex, uv + vec2(-uTexelSize.x, -uTexelSize.y)).rgb;
-  vec3 cSE = texture(uCurTex, uv + vec2( uTexelSize.x, -uTexelSize.y)).rgb;
+  vec3 cM  = sanitizeHdr3(texture(uCurTex, uv).rgb, 64.0);
+  vec3 cNW = sanitizeHdr3(texture(uCurTex, uv + vec2(-uTexelSize.x,  uTexelSize.y)).rgb, 64.0);
+  vec3 cNE = sanitizeHdr3(texture(uCurTex, uv + vec2( uTexelSize.x,  uTexelSize.y)).rgb, 64.0);
+  vec3 cSW = sanitizeHdr3(texture(uCurTex, uv + vec2(-uTexelSize.x, -uTexelSize.y)).rgb, 64.0);
+  vec3 cSE = sanitizeHdr3(texture(uCurTex, uv + vec2( uTexelSize.x, -uTexelSize.y)).rgb, 64.0);
 
   float lM  = lumaVal(karisCompress(cM));
   float lNW = lumaVal(karisCompress(cNW));
@@ -6159,12 +6264,12 @@ vec3 quickFxaa(vec2 uv) {
   float rcpMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
   dir = clamp(dir * rcpMin, vec2(-6.0), vec2(6.0)) * uTexelSize;
 
-  vec3 rA = 0.5 * (texture(uCurTex, clamp(uv + dir * -0.1667, vec2(0.001), vec2(0.999))).rgb +
-                   texture(uCurTex, clamp(uv + dir *  0.1667, vec2(0.001), vec2(0.999))).rgb);
-  vec3 rB = rA * 0.5 + 0.25 * (texture(uCurTex, clamp(uv + dir * -0.5, vec2(0.001), vec2(0.999))).rgb +
-                               texture(uCurTex, clamp(uv + dir *  0.5, vec2(0.001), vec2(0.999))).rgb);
+  vec3 rA = 0.5 * (sanitizeHdr3(texture(uCurTex, clamp(uv + dir * -0.1667, vec2(0.001), vec2(0.999))).rgb, 64.0) +
+                   sanitizeHdr3(texture(uCurTex, clamp(uv + dir *  0.1667, vec2(0.001), vec2(0.999))).rgb, 64.0));
+  vec3 rB = rA * 0.5 + 0.25 * (sanitizeHdr3(texture(uCurTex, clamp(uv + dir * -0.5, vec2(0.001), vec2(0.999))).rgb, 64.0) +
+                               sanitizeHdr3(texture(uCurTex, clamp(uv + dir *  0.5, vec2(0.001), vec2(0.999))).rgb, 64.0));
   float lB = lumaVal(karisCompress(rB));
-  return (lB < lMin || lB > lMax) ? rA : rB;
+  return sanitizeHdr3((lB < lMin || lB > lMax) ? rA : rB, 64.0);
 }
 
 void main() {
@@ -6187,15 +6292,17 @@ void main() {
     for (int dx = -1; dx <= 1; dx++) {
       vec2 suv = clamp(vUv + vec2(float(dx), float(dy)) * uTexelSize, vec2(0.001), vec2(0.999));
       vec4 tap = texture(uCurTex, suv);
-      dynMask = max(dynMask, tap.a);
-      vec3 ycc = rgbToYCoCg(karisCompress(tap.rgb));
+      vec3 tapRgb = sanitizeHdr3(tap.rgb, 64.0);
+      float tapA = sanitizeFloat(tap.a, 0.0, 0.0, 1.0);
+      dynMask = max(dynMask, tapA);
+      vec3 ycc = rgbToYCoCg(karisCompress(tapRgb));
       m1 += ycc;
       m2 += ycc * ycc;
       nMin = min(nMin, ycc);
       nMax = max(nMax, ycc);
       if (dx == 0 && dy == 0) curCenter = ycc;
 
-      float d = texture(uDepthTex, suv).r;
+      float d = sanitizeFloat(texture(uDepthTex, suv).r, 1.0, 0.0, 1.0);
       if (d < bestDepth) {
         bestDepth = d;
         bestUv = suv;
@@ -6208,17 +6315,25 @@ void main() {
 
   // 2. Karis exact unjittered screen-space velocity reprojection
   vec4 wp = uInvViewProjJittered * vec4(bestUv * 2.0 - 1.0, bestDepth * 2.0 - 1.0, 1.0);
-  wp /= max(wp.w, 1e-5);
+  if (!(abs(wp.w) > 1e-5) || isnan(wp.w) || isinf(wp.w)) {
+    fragColor = vec4(sanitizeHdr3(karisExpand(yCoCgToRgb(curCenter)), 64.0), 1.0);
+    return;
+  }
+  wp /= wp.w;
   vec4 curClip = uCurViewProjUnjittered * wp;
   vec4 prevClip = uPrevViewProjUnjittered * wp;
-  vec2 curNdc = curClip.xy / max(curClip.w, 1e-5);
-  vec2 prevNdc = prevClip.xy / max(prevClip.w, 1e-5);
+  if (!(curClip.w > 1e-5) || !(prevClip.w > 1e-5) || isnan(curClip.w) || isnan(prevClip.w)) {
+    fragColor = vec4(sanitizeHdr3(karisExpand(yCoCgToRgb(curCenter)), 64.0), 1.0);
+    return;
+  }
+  vec2 curNdc = curClip.xy / curClip.w;
+  vec2 prevNdc = prevClip.xy / prevClip.w;
   vec2 velocity = (curNdc - prevNdc) * 0.5;
   vec2 prevUv = vUv - velocity;
 
-  // Off-screen disocclusion -> clean current sample
-  if (prevUv.x < 0.001 || prevUv.x > 0.999 || prevUv.y < 0.001 || prevUv.y > 0.999) {
-    fragColor = vec4(karisExpand(yCoCgToRgb(curCenter)), 1.0);
+  // Off-screen disocclusion or NaN UV -> clean current sample (negated range comparison also catches NaN!)
+  if (!(prevUv.x >= 0.001 && prevUv.x <= 0.999 && prevUv.y >= 0.001 && prevUv.y <= 0.999)) {
+    fragColor = vec4(sanitizeHdr3(karisExpand(yCoCgToRgb(curCenter)), 64.0), 1.0);
     return;
   }
 
@@ -6226,7 +6341,7 @@ void main() {
   vec3 histYcc = rgbToYCoCg(karisCompress(histRgb));
 
   // 3. YCoCg Variance Clipping intersected with 3x3 [nMin, nMax] (zero overshoot/ghosting!)
-  float velPixels = length(velocity / max(uTexelSize, vec2(1e-5)));
+  float velPixels = sanitizeFloat(length(velocity / max(uTexelSize, vec2(1e-5))), 0.0, 0.0, 1000.0);
   float gamma = mix(1.18, 0.35, clamp(dynMask + smoothstep(2.0, 14.0, velPixels) * 0.55, 0.0, 1.0));
   vec3 minBox = max(nMin, m1 - sigma * gamma);
   vec3 maxBox = min(nMax, m1 + sigma * gamma);
@@ -6239,7 +6354,7 @@ void main() {
   alpha = max(alpha, mix(0.10, 0.42, smoothstep(1.5, 16.0, velPixels)));
 
   vec3 resolvedYcc = mix(clampedHist, curCenter, alpha);
-  fragColor = vec4(karisExpand(yCoCgToRgb(resolvedYcc)), 1.0);
+  fragColor = vec4(sanitizeHdr3(karisExpand(yCoCgToRgb(resolvedYcc)), 64.0), 1.0);
 }
 `;
 
@@ -6252,17 +6367,19 @@ out vec4 fragColor;
 uniform sampler2D uCurTex;
 uniform vec2 uTexelSize;
 
+${SAFE_MATH_GLSL}
+
 float lumaVal(vec3 c) {
   vec3 k = c / (1.0 + dot(c, vec3(0.2126, 0.7152, 0.0722)));
   return dot(k, vec3(0.2126, 0.7152, 0.0722));
 }
 
 void main() {
-  vec3 cM  = texture(uCurTex, vUv).rgb;
-  vec3 cNW = texture(uCurTex, vUv + vec2(-uTexelSize.x,  uTexelSize.y)).rgb;
-  vec3 cNE = texture(uCurTex, vUv + vec2( uTexelSize.x,  uTexelSize.y)).rgb;
-  vec3 cSW = texture(uCurTex, vUv + vec2(-uTexelSize.x, -uTexelSize.y)).rgb;
-  vec3 cSE = texture(uCurTex, vUv + vec2( uTexelSize.x, -uTexelSize.y)).rgb;
+  vec3 cM  = sanitizeHdr3(texture(uCurTex, vUv).rgb, 64.0);
+  vec3 cNW = sanitizeHdr3(texture(uCurTex, vUv + vec2(-uTexelSize.x,  uTexelSize.y)).rgb, 64.0);
+  vec3 cNE = sanitizeHdr3(texture(uCurTex, vUv + vec2( uTexelSize.x,  uTexelSize.y)).rgb, 64.0);
+  vec3 cSW = sanitizeHdr3(texture(uCurTex, vUv + vec2(-uTexelSize.x, -uTexelSize.y)).rgb, 64.0);
+  vec3 cSE = sanitizeHdr3(texture(uCurTex, vUv + vec2( uTexelSize.x, -uTexelSize.y)).rgb, 64.0);
 
   float lM = lumaVal(cM), lNW = lumaVal(cNW), lNE = lumaVal(cNE), lSW = lumaVal(cSW), lSE = lumaVal(cSE);
   float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
@@ -6277,12 +6394,12 @@ void main() {
   float rcpMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
   dir = clamp(dir * rcpMin, vec2(-8.0), vec2(8.0)) * uTexelSize;
 
-  vec3 rA = 0.5 * (texture(uCurTex, clamp(vUv + dir * -0.1667, vec2(0.001), vec2(0.999))).rgb +
-                   texture(uCurTex, clamp(vUv + dir *  0.1667, vec2(0.001), vec2(0.999))).rgb);
-  vec3 rB = rA * 0.5 + 0.25 * (texture(uCurTex, clamp(vUv + dir * -0.5, vec2(0.001), vec2(0.999))).rgb +
-                               texture(uCurTex, clamp(vUv + dir *  0.5, vec2(0.001), vec2(0.999))).rgb);
+  vec3 rA = 0.5 * (sanitizeHdr3(texture(uCurTex, clamp(vUv + dir * -0.1667, vec2(0.001), vec2(0.999))).rgb, 64.0) +
+                   sanitizeHdr3(texture(uCurTex, clamp(vUv + dir *  0.1667, vec2(0.001), vec2(0.999))).rgb, 64.0));
+  vec3 rB = rA * 0.5 + 0.25 * (sanitizeHdr3(texture(uCurTex, clamp(vUv + dir * -0.5, vec2(0.001), vec2(0.999))).rgb, 64.0) +
+                               sanitizeHdr3(texture(uCurTex, clamp(vUv + dir *  0.5, vec2(0.001), vec2(0.999))).rgb, 64.0));
   float lB = lumaVal(rB);
-  fragColor = vec4((lB < lMin || lB > lMax) ? rA : rB, 1.0);
+  fragColor = vec4(sanitizeHdr3((lB < lMin || lB > lMax) ? rA : rB, 64.0), 1.0);
 }
 `;
 
@@ -6294,9 +6411,10 @@ precision highp float;
 in vec2 vUv;
 out vec4 fragColor;
 uniform sampler2D uSrcTex;
+${SAFE_MATH_GLSL}
 void main() {
-  // Center-weighted metering (focuses gently on doorways & interiors ahead of the camera)
-  vec3 c = texture(uSrcTex, vUv).rgb;
+  // Center-weighted metering (focuses gently on doorways & interiors ahead of the camera; NaN-immune!)
+  vec3 c = sanitizeHdr3(texture(uSrcTex, vUv).rgb, 32.0);
   float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
   float logLum = log(clamp(lum, 0.015, 16.0));
   vec2 d = vUv * 2.0 - 1.0;
@@ -6311,13 +6429,18 @@ in vec2 vUv;
 out vec4 fragColor;
 uniform sampler2D uSrcTex;
 uniform vec2 uTexelSize;
+${SAFE_MATH_GLSL}
 void main() {
   vec2 h = uTexelSize;
-  vec2 s = texture(uSrcTex, vUv + vec2(-h.x, -h.y)).rg
-         + texture(uSrcTex, vUv + vec2( h.x, -h.y)).rg
-         + texture(uSrcTex, vUv + vec2(-h.x,  h.y)).rg
-         + texture(uSrcTex, vUv + vec2( h.x,  h.y)).rg;
-  fragColor = vec4(s * 0.25, 0.0, 1.0);
+  vec2 s0 = texture(uSrcTex, vUv + vec2(-h.x, -h.y)).rg;
+  vec2 s1 = texture(uSrcTex, vUv + vec2( h.x, -h.y)).rg;
+  vec2 s2 = texture(uSrcTex, vUv + vec2(-h.x,  h.y)).rg;
+  vec2 s3 = texture(uSrcTex, vUv + vec2( h.x,  h.y)).rg;
+  float sx = (sanitizeFloat(s0.x, -1.6, -8.0, 6.0) + sanitizeFloat(s1.x, -1.6, -8.0, 6.0)
+            + sanitizeFloat(s2.x, -1.6, -8.0, 6.0) + sanitizeFloat(s3.x, -1.6, -8.0, 6.0)) * 0.25;
+  float sy = (sanitizeFloat(s0.y, 1.0, 0.01, 4.0) + sanitizeFloat(s1.y, 1.0, 0.01, 4.0)
+            + sanitizeFloat(s2.y, 1.0, 0.01, 4.0) + sanitizeFloat(s3.y, 1.0, 0.01, 4.0)) * 0.25;
+  fragColor = vec4(sx, sy, 0.0, 1.0);
 }
 `;
 
@@ -6331,17 +6454,22 @@ uniform float uDt;
 uniform float uReset;
 uniform float uDaylight;
 uniform float uDusk;
+${SAFE_MATH_GLSL}
 void main() {
   vec2 sum = vec2(0.0);
   for (int y = 0; y < 4; y++) {
     for (int x = 0; x < 4; x++) {
-      sum += texture(uLumTex, (vec2(float(x), float(y)) + 0.5) * 0.25).rg;
+      vec2 t = texture(uLumTex, (vec2(float(x), float(y)) + 0.5) * 0.25).rg;
+      sum.x += sanitizeFloat(t.x, -1.6, -8.0, 6.0);
+      sum.y += sanitizeFloat(t.y, 1.0, 0.01, 4.0);
     }
   }
-  float curLogLum = sum.x / max(sum.y, 1e-4);
-  float prevLogLum = texture(uPrevAdaptTex, vec2(0.5)).r;
+  float curLogLum = sanitizeFloat(sum.x / max(sum.y, 1e-4), -1.6, -4.5, 3.0);
+  float rawPrev = texture(uPrevAdaptTex, vec2(0.5)).r;
+  float prevLogLum = sanitizeFloat(rawPrev, curLogLum, -4.5, 3.0);
   float rate = curLogLum > prevLogLum ? 2.4 : 1.35;
   float adapted = (uReset > 0.5) ? curLogLum : mix(prevLogLum, curLogLum, 1.0 - exp(-clamp(uDt, 0.001, 0.25) * rate));
+  adapted = sanitizeFloat(adapted, curLogLum, -4.5, 3.0);
   float avgLum = exp(adapted);
   float dayF = clamp(uDaylight, 0.0, 1.0);
   float duskF = clamp(uDusk, 0.0, 1.0);
@@ -6349,7 +6477,7 @@ void main() {
   float keyVal = mix(mix(0.162, 0.225, duskF), 0.310, dayF);
   float minExp = mix(mix(0.68, 0.60, duskF), 0.58, dayF);
   float maxExp = mix(mix(1.12, 1.20, duskF), 1.15, dayF);
-  float exposure = clamp(keyVal / max(avgLum, 0.048), minExp, maxExp);
+  float exposure = sanitizeFloat(keyVal / max(avgLum, 0.048), 1.0, minExp, maxExp);
   fragColor = vec4(adapted, exposure, avgLum, 1.0);
 }
 `;
@@ -6365,7 +6493,9 @@ uniform sampler2D uSrcTex;
 uniform vec2 uTexelSize;
 uniform float uThreshold;
 uniform float uKnee;
-vec3 softPrefilter(vec3 c) {
+${SAFE_MATH_GLSL}
+vec3 softPrefilter(vec3 rawC) {
+  vec3 c = sanitizeHdr3(rawC, 32.0);
   float br = max(c.r, max(c.g, c.b));
   float soft = clamp(br - uThreshold + uKnee, 0.0, 2.0 * uKnee);
   soft = (soft * soft) / max(4.0 * uKnee, 1e-4);
@@ -6381,7 +6511,7 @@ void main() {
   vec3 c3 = softPrefilter(texture(uSrcTex, vUv + vec2( d.x,  d.y)).rgb);
   float w0 = karisWeight(c0), w1 = karisWeight(c1), w2 = karisWeight(c2), w3 = karisWeight(c3);
   vec3 avg = (c0 * w0 + c1 * w1 + c2 * w2 + c3 * w3) / max(w0 + w1 + w2 + w3, 1e-4);
-  fragColor = vec4(min(avg, vec3(12.0)), 1.0);
+  fragColor = vec4(sanitizeHdr3(avg, 12.0), 1.0);
 }
 `;
 
@@ -6502,6 +6632,8 @@ uniform float uFlare;
 uniform float uDaylight;
 uniform float uDusk;
 
+${SAFE_MATH_GLSL}
+
 // Narkowicz ACES Filmic Tone Mapping + RRT Gamut Sweetener & Incandescent Highlight Roll-Off
 vec3 acesNarkowicz(vec3 x) {
   const float a = 2.51;
@@ -6537,13 +6669,13 @@ float hash21(vec2 p) {
 
 // Perceptual AMD FidelityFX-inspired Contrast-Adaptive Sharpening (CAS) in Karis-compressed space
 vec3 sampleSceneCAS(vec2 uv, float sharpAmt) {
-  vec3 e = texture(uSceneTex, uv).rgb;
+  vec3 e = sanitizeHdr3(texture(uSceneTex, uv).rgb, 64.0);
   if (sharpAmt < 0.01) return e;
 
-  vec3 b = texture(uSceneTex, clamp(uv + vec2(0.0,  uTexelSize.y), vec2(0.001), vec2(0.999))).rgb;
-  vec3 d = texture(uSceneTex, clamp(uv + vec2(-uTexelSize.x, 0.0), vec2(0.001), vec2(0.999))).rgb;
-  vec3 f = texture(uSceneTex, clamp(uv + vec2( uTexelSize.x, 0.0), vec2(0.001), vec2(0.999))).rgb;
-  vec3 h = texture(uSceneTex, clamp(uv + vec2(0.0, -uTexelSize.y), vec2(0.001), vec2(0.999))).rgb;
+  vec3 b = sanitizeHdr3(texture(uSceneTex, clamp(uv + vec2(0.0,  uTexelSize.y), vec2(0.001), vec2(0.999))).rgb, 64.0);
+  vec3 d = sanitizeHdr3(texture(uSceneTex, clamp(uv + vec2(-uTexelSize.x, 0.0), vec2(0.001), vec2(0.999))).rgb, 64.0);
+  vec3 f = sanitizeHdr3(texture(uSceneTex, clamp(uv + vec2( uTexelSize.x, 0.0), vec2(0.001), vec2(0.999))).rgb, 64.0);
+  vec3 h = sanitizeHdr3(texture(uSceneTex, clamp(uv + vec2(0.0, -uTexelSize.y), vec2(0.001), vec2(0.999))).rgb, 64.0);
 
   // Operate in compressed perceptual domain to avoid HDR firefly ringing
   vec3 cE = e / (1.0 + e);
@@ -6622,7 +6754,7 @@ void main() {
   }
 
   // Perceptual CAS sharpening recovers crisp micro-detail after TAA
-  vec3 rawCenter = texture(uSceneTex, sampleUv).rgb;
+  vec3 rawCenter = sanitizeHdr3(texture(uSceneTex, sampleUv).rgb, 64.0);
   vec3 sceneCol = sampleSceneCAS(sampleUv, uEnableCas);
   vec3 casDelta = sceneCol - rawCenter;
 
@@ -6638,8 +6770,8 @@ void main() {
     if (edgeSoft > 0.005) {
       vec2 radDir = spyP / max(spyR, 1e-4);
       vec2 blurStep = radDir * (0.0024 + 0.0018 * uSpyglass.y);
-      vec3 b1 = texture(uSceneTex, clamp(sampleUv + blurStep, vec2(0.001), vec2(0.999))).rgb;
-      vec3 b2 = texture(uSceneTex, clamp(sampleUv - blurStep, vec2(0.001), vec2(0.999))).rgb;
+      vec3 b1 = sanitizeHdr3(texture(uSceneTex, clamp(sampleUv + blurStep, vec2(0.001), vec2(0.999))).rgb, 64.0);
+      vec3 b2 = sanitizeHdr3(texture(uSceneTex, clamp(sampleUv - blurStep, vec2(0.001), vec2(0.999))).rgb, 64.0);
       sceneCol = mix(sceneCol, (sceneCol + b1 + b2) * 0.333333, edgeSoft);
     }
   }
@@ -6661,25 +6793,27 @@ void main() {
   chromaAmt = min(chromaAmt, maxChroma);
   if (chromaAmt > 0.00005) {
     vec2 chroma = centered * chromaAmt;
-    sceneCol.r = max(0.0, texture(uSceneTex, clamp(sampleUv + chroma, vec2(0.001), vec2(0.999))).r + casDelta.r);
-    sceneCol.b = max(0.0, texture(uSceneTex, clamp(sampleUv - chroma, vec2(0.001), vec2(0.999))).b + casDelta.b);
+    float cR = sanitizeFloat(texture(uSceneTex, clamp(sampleUv + chroma, vec2(0.001), vec2(0.999))).r, sceneCol.r, 0.0, 64.0);
+    float cB = sanitizeFloat(texture(uSceneTex, clamp(sampleUv - chroma, vec2(0.001), vec2(0.999))).b, sceneCol.b, 0.0, 64.0);
+    sceneCol.r = max(0.0, cR + casDelta.r);
+    sceneCol.b = max(0.0, cB + casDelta.b);
   }
 
   float flareAmt = clamp(uFlare, 0.0, 1.0);
   float storyDark = clamp(uStoryDark, 0.0, 1.0);
   float lanternLit = 1.0 - clamp(uStealthFactor, 0.0, 1.0);
-  vec3 hdr = sceneCol;
+  vec3 hdr = sanitizeHdr3(sceneCol, 64.0);
   if (uEnableBloom > 0.5) {
-    vec3 bloomCol = texture(uBloomTex, sampleUv).rgb;
-    vec3 anamorphicCol = texture(uAnamorphicTex, sampleUv).rgb;
+    vec3 bloomCol = sanitizeHdr3(texture(uBloomTex, sampleUv).rgb, 16.0);
+    vec3 anamorphicCol = sanitizeHdr3(texture(uAnamorphicTex, sampleUv).rgb, 16.0);
     hdr += bloomCol * (uBloomStrength + 0.02 * uBass + flareAmt * 0.82)
          + anamorphicCol * (0.06 + 0.015 * uBass + flareAmt * 0.38);
     hdr += bloomCol * dropSparkle * 0.18;
   }
 
   // Smooth GPU Eye Adaptation / Auto-Exposure (keep unlit Story Mode alleys dark when stealth/off, but NEVER crush pixels illuminated by the player's lit lantern!)
-  float adaptExp = texture(uAdaptTex, vec2(0.5)).g;
-  float exposure = mix(uExposure, adaptExp, uEnableAutoExp);
+  float adaptExp = sanitizeFloat(texture(uAdaptTex, vec2(0.5)).g, uExposure, 0.25, 2.50);
+  float exposure = mix(uExposure, adaptExp, clamp(uEnableAutoExp, 0.0, 1.0));
   float hdrLum = dot(hdr, vec3(0.2126, 0.7152, 0.0722));
   float litPixelMask = smoothstep(0.0035, 0.038, hdrLum) * lanternLit;
   float storyExpCap = uExposure * mix(0.98, 1.22, lanternLit);
@@ -6725,7 +6859,7 @@ void main() {
 
   // Gentle natural optical cos^4 lens vignette
   float vigStrength = mix(mix(0.30, 0.22, duskF), 0.14, dayF) * (1.0 - 0.52 * litProtect);
-  float optFalloff = pow(clamp(r2 * 0.56, 0.0, 1.25), 1.42);
+  float optFalloff = safePow(clamp(r2 * 0.56, 0.0, 1.25), 1.42);
   float vignette = 1.0 - vigStrength * clamp(optFalloff, 0.0, 0.92);
   col *= vignette;
 
@@ -6787,12 +6921,12 @@ void main() {
     col += brassBevel * (innerRim * 0.28 * (1.0 - bezelMask) * spyActive);
   }
 
-  vec3 srgbCol = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));
+  vec3 srgbCol = pow(sanitizeHdr3(col, 1.0), vec3(1.0 / 2.2));
   float bloodDrive = clamp(max(uAdrenalinePulse * 0.68, max(terrorProx * 0.58, terrorInj)), 0.0, 1.0);
   if (bloodDrive > 0.005) {
     // Clean, subtle pulsing crimson heartbeat rim strictly at the outer screen perimeter (0 diagonal streaks, 0 center wash!)
     float pulseFreq = mix(6.2, 8.2, clamp(terrorProx * 0.65 + uAdrenalinePulse * 0.35, 0.0, 1.0));
-    float beatWave = pow(0.5 + 0.5 * sin(uTime * pulseFreq), 1.75);
+    float beatWave = safePow(0.5 + 0.5 * sin(uTime * pulseFreq), 1.75);
     float pulseBeat = 0.52 + 0.48 * beatWave;
     float edgeZone = smoothstep(0.86, 1.76, r2);
     float outerRim = smoothstep(1.02, 1.88, r2);
@@ -7946,7 +8080,7 @@ void main() {
     return tex;
   }
 
-  function createColorTarget(gl, w, h, fmt, withDepthRB, sharedDepthRB) {
+  function createColorTarget(gl, w, h, fmt, withDepthRB, sharedDepthRB, initClearRGBA) {
     const tex = makeTex2D(gl, w, h, fmt, gl.LINEAR);
     const fbo = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
@@ -7965,7 +8099,21 @@ void main() {
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depthRB);
     }
 
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
     const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    if (ok) {
+      // Zero-clear every newly allocated RGBA16F/RGBA8 target so Safari WebKit Metal never samples uninitialized VRAM NaN bits!
+      const cc = initClearRGBA || [0.0, 0.0, 0.0, 1.0];
+      gl.colorMask(true, true, true, true);
+      gl.clearColor(cc[0], cc[1], cc[2], cc[3]);
+      if (withDepthRB && ownsDepth) {
+        gl.depthMask(true);
+        gl.clearDepth(1.0);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      } else {
+        gl.clear(gl.COLOR_BUFFER_BIT);
+      }
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     return { fbo, tex, depthRB, ownsDepth, w, h, ok };
   }
@@ -7985,6 +8133,13 @@ void main() {
     gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
 
     const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    if (ok) {
+      gl.colorMask(true, true, true, true);
+      gl.depthMask(true);
+      gl.clearBufferfv(gl.COLOR, 0, [0.0, 0.0, 0.0, 0.0]);
+      gl.clearBufferfv(gl.COLOR, 1, [0.5, 0.5, 1.0, 1.0]);
+      gl.clearBufferfv(gl.DEPTH, 0, [1.0]);
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     return { fbo, colorTex, normalRoughTex, depthRB, w, h, ok };
   }
@@ -8647,15 +8802,25 @@ void main() {
     let anamorphicA = null, anamorphicB = null;
     let bloomMips = [];
 
-    // Constant-size GPU Eye Adaptation pyramid (16x16 -> 4x4 -> 1x1 ping-pong)
-    const lum16Target = createColorTarget(gl, 16, 16, hdrFmt, false, null);
-    const lum4Target = createColorTarget(gl, 4, 4, hdrFmt, false, null);
-    let adaptRead = createColorTarget(gl, 1, 1, hdrFmt, false, null);
-    let adaptWrite = createColorTarget(gl, 1, 1, hdrFmt, false, null);
+    // Constant-size GPU Eye Adaptation pyramid (16x16 -> 4x4 -> 1x1 ping-pong; pre-initialized to exposure=1.0)
+    const lum16Target = createColorTarget(gl, 16, 16, hdrFmt, false, null, [-1.6, 1.0, 0.0, 1.0]);
+    const lum4Target = createColorTarget(gl, 4, 4, hdrFmt, false, null, [-1.6, 1.0, 0.0, 1.0]);
+    let adaptRead = createColorTarget(gl, 1, 1, hdrFmt, false, null, [-1.6, 1.0, 0.20, 1.0]);
+    let adaptWrite = createColorTarget(gl, 1, 1, hdrFmt, false, null, [-1.6, 1.0, 0.20, 1.0]);
 
-    // TAA temporal state
+    // TAA temporal state & last-known-good camera pose recovery buffers
     let frameIndex = 0;
     let farShadowFrameAge = 0;
+    let lastGoodTime = 0.0;
+    const safeCamPos = new Float32Array([0.0, 3.0, 26.0]);
+    const safeLookAt = new Float32Array([0.0, 3.0, -20.0]);
+    const lastGoodCamPos = new Float32Array([0.0, 3.0, 26.0]);
+    const lastGoodLookAt = new Float32Array([0.0, 3.0, -20.0]);
+    const lastGoodFwd = new Float32Array([0.0, 0.0, -1.0]);
+    const safePianoPos = new Float32Array([140.0, 2.09, -90.0]);
+    const safeRosePos1 = new Float32Array([-50.0, 0.6, -265.0]);
+    const safeRosePos2 = new Float32Array([0.0, 0.2, 18.0]);
+    const safeCemeteryPos = new Float32Array([326.0, 38.0, -318.0]);
     const lastFarShadowCamPos = new Float32Array(3);
     const lastFarShadowCelDir = new Float32Array(3);
     const lastReflCelDir = new Float32Array(3);
@@ -9182,12 +9347,13 @@ void main() {
       let keptCount = 0;
       for (let i = 0; i < n; i++) {
         const L = list[i];
+        if (!L || !Number.isFinite(L.x) || !Number.isFinite(L.y) || !Number.isFinite(L.z)) continue;
         const dx1 = L.x - camPos[0], dy1 = L.y - camPos[1], dz1 = L.z - camPos[2];
         const distXZSq = dx1 * dx1 + dz1 * dz1;
-        const rad = Math.max(L.radius || 16.0, 4.0);
-        const lr0 = L.r !== undefined ? L.r : 1.0;
-        const lg0 = L.g !== undefined ? L.g : 0.72;
-        const lb0 = L.b !== undefined ? L.b : 0.36;
+        const rad = Math.max(finiteOr(L.radius, 16.0), 4.0);
+        const lr0 = finiteOr(L.r, 1.0);
+        const lg0 = finiteOr(L.g, 0.72);
+        const lb0 = finiteOr(L.b, 0.36);
         const isPlayerBeamL = !!(L.isPlayerBeam || L.kind === 'player_beam');
         const isPlayerLanternL = !!(
           L.isPlayerLantern || L.kind === 'player_lantern' ||
@@ -9966,11 +10132,84 @@ void main() {
         resize();
       }
 
-      const time = params.time || 0;
-      const camPos = params.camPos || fallbackCamPos;
-      const lookAt = params.lookAt || fallbackLookAt;
-      const fovDeg = params.fovDeg || 52;
-      const waterY = typeof params.waterY === 'number' ? params.waterY : defaultWaterY;
+      const waterY = finiteOr(params.waterY, defaultWaterY);
+      const time = finiteOr(params.time, lastGoodTime);
+      lastGoodTime = time;
+      const fovDeg = clamp(finiteOr(params.fovDeg, 58.0), 12.0, 120.0);
+
+      // Component-level finite camera & lookAt recovery: even if upstream passes [x, NaN, z] or lookAt == camPos,
+      // viewMat/vpJitMat NEVER turn NaN or singular!
+      let poseRecovered = false;
+      const rawCam = params.camPos;
+      if (rawCam && rawCam.length >= 3) {
+        const cxOk = Number.isFinite(rawCam[0]);
+        const cyOk = Number.isFinite(rawCam[1]);
+        const czOk = Number.isFinite(rawCam[2]);
+        safeCamPos[0] = cxOk ? clamp(rawCam[0], -4600.0, 4600.0) : lastGoodCamPos[0];
+        safeCamPos[2] = czOk ? clamp(rawCam[2], -4600.0, 4600.0) : lastGoodCamPos[2];
+        if (cyOk) {
+          safeCamPos[1] = clamp(rawCam[1], -80.0, 480.0);
+        } else {
+          const recWalkY = (typeof NOCTURNE.getWalkableHeight === 'function')
+            ? NOCTURNE.getWalkableHeight(safeCamPos[0], safeCamPos[2])
+            : NaN;
+          safeCamPos[1] = Number.isFinite(recWalkY) ? (Math.max(recWalkY, waterY) + 1.68) : lastGoodCamPos[1];
+        }
+        if (!cxOk || !cyOk || !czOk) poseRecovered = true;
+      } else {
+        safeCamPos[0] = lastGoodCamPos[0];
+        safeCamPos[1] = lastGoodCamPos[1];
+        safeCamPos[2] = lastGoodCamPos[2];
+        poseRecovered = true;
+      }
+
+      const rawLook = params.lookAt;
+      if (rawLook && rawLook.length >= 3) {
+        const lxOk = Number.isFinite(rawLook[0]);
+        const lyOk = Number.isFinite(rawLook[1]);
+        const lzOk = Number.isFinite(rawLook[2]);
+        if (lxOk && lzOk) {
+          safeLookAt[0] = clamp(rawLook[0], -4800.0, 4800.0);
+          safeLookAt[2] = clamp(rawLook[2], -4800.0, 4800.0);
+          safeLookAt[1] = lyOk
+            ? clamp(rawLook[1], -120.0, 520.0)
+            : (safeCamPos[1] + (lastGoodLookAt[1] - lastGoodCamPos[1]));
+        } else {
+          safeLookAt[0] = safeCamPos[0] + lastGoodFwd[0] * 4.0;
+          safeLookAt[1] = safeCamPos[1] + lastGoodFwd[1] * 4.0;
+          safeLookAt[2] = safeCamPos[2] + lastGoodFwd[2] * 4.0;
+        }
+        if (!lxOk || !lyOk || !lzOk) poseRecovered = true;
+      } else {
+        safeLookAt[0] = safeCamPos[0] + lastGoodFwd[0] * 4.0;
+        safeLookAt[1] = safeCamPos[1] + lastGoodFwd[1] * 4.0;
+        safeLookAt[2] = safeCamPos[2] + lastGoodFwd[2] * 4.0;
+        poseRecovered = true;
+      }
+
+      const lookDx = safeLookAt[0] - safeCamPos[0];
+      const lookDy = safeLookAt[1] - safeCamPos[1];
+      const lookDz = safeLookAt[2] - safeCamPos[2];
+      const lookLen = Math.hypot(lookDx, lookDy, lookDz);
+      if (!(lookLen > 1e-4) || !Number.isFinite(lookLen)) {
+        safeLookAt[0] = safeCamPos[0] + lastGoodFwd[0] * 4.0;
+        safeLookAt[1] = safeCamPos[1] + lastGoodFwd[1] * 4.0;
+        safeLookAt[2] = safeCamPos[2] + lastGoodFwd[2] * 4.0;
+        poseRecovered = true;
+      } else {
+        lastGoodFwd[0] = lookDx / lookLen;
+        lastGoodFwd[1] = lookDy / lookLen;
+        lastGoodFwd[2] = lookDz / lookLen;
+      }
+      lastGoodCamPos[0] = safeCamPos[0];
+      lastGoodCamPos[1] = safeCamPos[1];
+      lastGoodCamPos[2] = safeCamPos[2];
+      lastGoodLookAt[0] = safeLookAt[0];
+      lastGoodLookAt[1] = safeLookAt[1];
+      lastGoodLookAt[2] = safeLookAt[2];
+
+      const camPos = safeCamPos;
+      const lookAt = safeLookAt;
 
       // Update dynamic Conservatory & Cathedral bounds uniforms from params / NOCTURNE
       syncLandmarkBounds(params.conservatoryBounds, params.cathedralBounds);
@@ -10096,8 +10335,11 @@ void main() {
           : (wdState && typeof wdState.lightningFlash === 'number' ? wdState.lightningFlash : 0.0),
         0, 2.5
       );
-      wState.lightningSeed = typeof params.lightningSeed === 'number' ? params.lightningSeed
-        : (wdState && typeof wdState.lightningSeed === 'number' ? wdState.lightningSeed : 1107.0);
+      wState.lightningSeed = finiteOr(
+        typeof params.lightningSeed === 'number' ? params.lightningSeed
+          : (wdState && typeof wdState.lightningSeed === 'number' ? wdState.lightningSeed : 1107.0),
+        1107.0
+      );
       wState.lightningAge = clamp(
         typeof params.lightningAge === 'number' ? params.lightningAge
           : (wdState && typeof wdState.lightningAge === 'number' ? wdState.lightningAge : 0.0),
@@ -10162,17 +10404,9 @@ void main() {
         ? params.isPreview
         : (isPreviewMode || (typeof global !== 'undefined' && global.NOCTURNE_APP_MODE === 'preview'))) ? 1.0 : 0.0;
       const lPosSrc = params.lightningPos || (wdState && wdState.lightningPos) || null;
-      if (lPosSrc && lPosSrc.length >= 3) {
-        lightningPosScratch[0] = lPosSrc[0];
-        lightningPosScratch[1] = lPosSrc[1];
-        lightningPosScratch[2] = lPosSrc[2];
-      } else {
-        lightningPosScratch[0] = 0.0;
-        lightningPosScratch[1] = 48.0;
-        lightningPosScratch[2] = -26.0;
-      }
+      copyVec3Scratch(lightningPosScratch, lPosSrc, 0.0, 48.0, -26.0);
       const wVecSrc = params.windVec || (wdParams && wdParams.windVec) || null;
-      if (wVecSrc && wVecSrc.length >= 2) {
+      if (wVecSrc && wVecSrc.length >= 2 && Number.isFinite(wVecSrc[0]) && Number.isFinite(wVecSrc[1])) {
         windVecScratch[0] = wVecSrc[0];
         windVecScratch[1] = wVecSrc[1];
       } else {
@@ -10180,10 +10414,14 @@ void main() {
         windVecScratch[1] = 2.0;
       }
 
-      const pianoPos = params.pianoPos || NOCTURNE.PIANO_POS || fallbackPiano;
-      const rosePos1 = params.rosePos1 || NOCTURNE.ROSE_POS_1 || fallbackRose1;
-      const rosePos2 = params.rosePos2 || NOCTURNE.ROSE_POS_2 || fallbackRose2;
-      const cemeteryPos = params.cemeteryPos || NOCTURNE.CEMETERY_POS || fallbackCem;
+      copyVec3Scratch(safePianoPos, params.pianoPos || NOCTURNE.PIANO_POS, fallbackPiano[0], fallbackPiano[1], fallbackPiano[2]);
+      copyVec3Scratch(safeRosePos1, params.rosePos1 || NOCTURNE.ROSE_POS_1, fallbackRose1[0], fallbackRose1[1], fallbackRose1[2]);
+      copyVec3Scratch(safeRosePos2, params.rosePos2 || NOCTURNE.ROSE_POS_2, fallbackRose2[0], fallbackRose2[1], fallbackRose2[2]);
+      copyVec3Scratch(safeCemeteryPos, params.cemeteryPos || NOCTURNE.CEMETERY_POS, fallbackCem[0], fallbackCem[1], fallbackCem[2]);
+      const pianoPos = safePianoPos;
+      const rosePos1 = safeRosePos1;
+      const rosePos2 = safeRosePos2;
+      const cemeteryPos = safeCemeteryPos;
 
       const indoorInfo = detectCameraBuilding(camPos, params.indoor, params.buildingId);
       const inCathedral = !!(indoorInfo.indoor && indoorInfo.buildingId === 'cathedral');
@@ -10191,24 +10429,24 @@ void main() {
         ? clamp(params.camIndoor, 0.0, 1.0)
         : (indoorInfo.indoor ? 1.0 : 0.0);
 
-      if (params.lanternPos && params.lanternPos.length >= 3) {
+      if (params.lanternPos && params.lanternPos.length >= 3 && Number.isFinite(params.lanternPos[0]) && Number.isFinite(params.lanternPos[1]) && Number.isFinite(params.lanternPos[2])) {
         lanternPosScratch[0] = params.lanternPos[0];
         lanternPosScratch[1] = params.lanternPos[1];
         lanternPosScratch[2] = params.lanternPos[2];
-      } else if (Array.isArray(params.activeLights) && params.activeLights.length > 0 && params.activeLights[0]) {
+      } else if (Array.isArray(params.activeLights) && params.activeLights.length > 0 && params.activeLights[0] && Number.isFinite(params.activeLights[0].x) && Number.isFinite(params.activeLights[0].y) && Number.isFinite(params.activeLights[0].z)) {
         const l0 = params.activeLights[0];
         lanternPosScratch[0] = l0.x;
         lanternPosScratch[1] = l0.y;
         lanternPosScratch[2] = l0.z;
-        lanternColScratch[0] = l0.r !== undefined ? l0.r : 1.45;
-        lanternColScratch[1] = l0.g !== undefined ? l0.g : 1.02;
-        lanternColScratch[2] = l0.b !== undefined ? l0.b : 0.48;
+        lanternColScratch[0] = finiteOr(l0.r, 1.45);
+        lanternColScratch[1] = finiteOr(l0.g, 1.02);
+        lanternColScratch[2] = finiteOr(l0.b, 0.48);
       } else {
         lanternPosScratch[0] = camPos[0];
         lanternPosScratch[1] = camPos[1] - 0.35;
         lanternPosScratch[2] = camPos[2];
       }
-      if (params.lanternCol && params.lanternCol.length >= 3) {
+      if (params.lanternCol && params.lanternCol.length >= 3 && Number.isFinite(params.lanternCol[0]) && Number.isFinite(params.lanternCol[1]) && Number.isFinite(params.lanternCol[2])) {
         lanternColScratch[0] = params.lanternCol[0];
         lanternColScratch[1] = params.lanternCol[1];
         lanternColScratch[2] = params.lanternCol[2];
@@ -10261,20 +10499,34 @@ void main() {
 
       // Upload dynamic vertex stream (character, doors, tram, piano keys, ravens, FP viewmodel)
       let dynVertCount = 0;
-      if (params.dynVerts && params.dynVertCount > 0) {
-        dynVertCount = params.dynVertCount | 0;
-        const neededFloats = dynVertCount * VERTEX_FLOATS;
-        gl.bindBuffer(gl.ARRAY_BUFFER, dynVbo);
-        if (neededFloats > dynFloatCapacity) {
-          dynFloatCapacity = Math.ceil(neededFloats * 1.25);
-          gl.bufferData(gl.ARRAY_BUFFER, dynFloatCapacity * 4, gl.DYNAMIC_DRAW);
+      if (params.dynVerts && params.dynVertCount > 0 && params.dynVerts.length >= VERTEX_FLOATS) {
+        const maxAvailVerts = Math.floor(params.dynVerts.length / VERTEX_FLOATS);
+        dynVertCount = Math.max(0, Math.min(params.dynVertCount | 0, maxAvailVerts));
+        if (dynVertCount > 0) {
+          const neededFloats = dynVertCount * VERTEX_FLOATS;
+          gl.bindBuffer(gl.ARRAY_BUFFER, dynVbo);
+          if (neededFloats > dynFloatCapacity) {
+            dynFloatCapacity = Math.ceil(neededFloats * 1.25);
+            gl.bufferData(gl.ARRAY_BUFFER, dynFloatCapacity * 4, gl.DYNAMIC_DRAW);
+          }
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, params.dynVerts.subarray(0, neededFloats));
         }
-        gl.bufferSubData(gl.ARRAY_BUFFER, 0, params.dynVerts.subarray(0, neededFloats));
       }
 
       const hasFpRange = !!(params.firstPerson !== false && params.fpViewVertCount > 0 && dynVertCount > 0);
       const fpOffset = hasFpRange ? clamp(params.fpViewVertOffset | 0, 0, dynVertCount) : 0;
-      const fpCount = hasFpRange ? clamp(params.fpViewVertCount | 0, 0, dynVertCount - fpOffset) : 0;
+      let fpCount = hasFpRange ? clamp(params.fpViewVertCount | 0, 0, dynVertCount - fpOffset) : 0;
+      if (fpCount > 0 && params.dynVerts) {
+        // Fast O(1) strided spot-check of FP viewmodel vertices so a corrupted skinning pose can never poison depthRange(0, 0.35)!
+        const fpStep = Math.max(1, Math.floor(fpCount / 16));
+        for (let vi = fpOffset; vi < fpOffset + fpCount; vi += fpStep) {
+          const base = vi * VERTEX_FLOATS;
+          if (!Number.isFinite(params.dynVerts[base]) || !Number.isFinite(params.dynVerts[base + 1]) || !Number.isFinite(params.dynVerts[base + 2])) {
+            fpCount = 0;
+            break;
+          }
+        }
+      }
       const shadowFarDynCount = (typeof params.shadowFarDynVertCount === 'number' && params.shadowFarDynVertCount >= 0)
         ? clamp(params.shadowFarDynVertCount | 0, 0, dynVertCount)
         : dynVertCount;
@@ -10292,7 +10544,7 @@ void main() {
 
       const camJump = Math.hypot(camPos[0] - prevCamPos[0], camPos[1] - prevCamPos[1], camPos[2] - prevCamPos[2]);
       const fwdDot = camBasis.fwd[0] * prevCamFwd[0] + camBasis.fwd[1] * prevCamFwd[1] + camBasis.fwd[2] * prevCamFwd[2];
-      const resetHistory = !taaHistoryValid || !!params.resetHistory || camJump > 3.5 || fwdDot < 0.72;
+      const resetHistory = !taaHistoryValid || poseRecovered || !!params.resetHistory || !(camJump <= 3.5) || !(fwdDot >= 0.72);
 
       // Full-world 4096^2 Sky-Occlusion map covers 100% of ±860m (1,680m x 1,680m) with ZERO mid-game rebakes unless out-of-bounds or forced!
       const skyOccDrift = Math.hypot(camPos[0] - skyOccOriginScratch[0], camPos[2] - skyOccOriginScratch[1]);
@@ -10743,47 +10995,54 @@ void main() {
         const limit = Math.min(cones.length, MAX_CONES - 18);
         for (let i = 0; i < limit; i++) {
           const c = cones[i];
+          if (!c || !Number.isFinite(c.x) || !Number.isFinite(c.y) || !Number.isFinite(c.z)) continue;
           const o = coneCount * 12;
-          const cr = c.r !== undefined ? c.r : 1.0;
-          const cg = c.g !== undefined ? c.g : 0.72;
-          const cb = c.b !== undefined ? c.b : 0.36;
+          const cr = finiteOr(c.r, 1.0);
+          const cg = finiteOr(c.g, 0.72);
+          const cb = finiteOr(c.b, 0.36);
           const isCrimCone = (cr > 1.2 && cg < 0.45 && cb < 0.25);
           const cBoost = isCrimCone ? 1.56 : 1.08;
           coneInstData[o]     = c.x;
           coneInstData[o + 1] = c.y;
           coneInstData[o + 2] = c.z;
-          coneInstData[o + 3] = c.height || 8.0;
+          coneInstData[o + 3] = Math.max(0.5, finiteOr(c.height, 8.0));
           coneInstData[o + 4] = cr * cBoost;
           coneInstData[o + 5] = cg * cBoost;
           coneInstData[o + 6] = cb * cBoost;
-          coneInstData[o + 7] = (c.radius || 3.4) * (isCrimCone ? 1.16 : 1.05);
+          coneInstData[o + 7] = Math.max(0.2, finiteOr(c.radius, 3.4)) * (isCrimCone ? 1.16 : 1.05);
 
           let dx = 0, dy = -1, dz = 0;
-          let topRatio = c.topRatio !== undefined ? c.topRatio : 0.14;
+          let topRatio = finiteOr(c.topRatio, 0.14);
           if (c.sweep) {
             hasLighthouseCone = true;
-            const ang = time * 0.45 + (c.phase || 0);
+            const ang = time * 0.45 + finiteOr(c.phase, 0.0);
             dx = Math.cos(ang);
-            dy = c.dy !== undefined ? c.dy : -0.14;
+            dy = finiteOr(c.dy, -0.14);
             dz = Math.sin(ang);
             topRatio = 0.06;
           } else if (c.dirX !== undefined || c.dirY !== undefined || c.dirZ !== undefined) {
-            dx = c.dirX || 0; dy = c.dirY !== undefined ? c.dirY : -1; dz = c.dirZ || 0;
+            dx = finiteOr(c.dirX, 0); dy = finiteOr(c.dirY, -1); dz = finiteOr(c.dirZ, 0);
           } else if (c.dx !== undefined || c.dy !== undefined || c.dz !== undefined) {
-            dx = c.dx || 0; dy = c.dy !== undefined ? c.dy : -1; dz = c.dz || 0;
+            dx = finiteOr(c.dx, 0); dy = finiteOr(c.dy, -1); dz = finiteOr(c.dz, 0);
           } else if (Array.isArray(c.dir) && c.dir.length >= 3) {
-            dx = c.dir[0]; dy = c.dir[1]; dz = c.dir[2];
-          } else if (c.yaw !== undefined) {
-            const pitch = c.pitch || -0.08;
+            dx = finiteOr(c.dir[0], 0); dy = finiteOr(c.dir[1], -1); dz = finiteOr(c.dir[2], 0);
+          } else if (c.yaw !== undefined && Number.isFinite(c.yaw)) {
+            const pitch = finiteOr(c.pitch, -0.08);
             const cp = Math.cos(pitch);
             dx = Math.sin(c.yaw) * cp;
             dy = Math.sin(pitch);
             dz = -Math.cos(c.yaw) * cp;
           }
-          const dLen = Math.hypot(dx, dy, dz) || 1;
-          coneInstData[o + 8]  = dx / dLen;
-          coneInstData[o + 9]  = dy / dLen;
-          coneInstData[o + 10] = dz / dLen;
+          const dLen = Math.hypot(dx, dy, dz);
+          if (dLen > 1e-5 && Number.isFinite(dLen)) {
+            coneInstData[o + 8]  = dx / dLen;
+            coneInstData[o + 9]  = dy / dLen;
+            coneInstData[o + 10] = dz / dLen;
+          } else {
+            coneInstData[o + 8]  = 0.0;
+            coneInstData[o + 9]  = -1.0;
+            coneInstData[o + 10] = 0.0;
+          }
           coneInstData[o + 11] = topRatio;
           coneCount++;
         }

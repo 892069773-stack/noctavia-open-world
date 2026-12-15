@@ -5704,7 +5704,7 @@
     if (put(ctx, 0, deskZ, 0, 0.94, 0.42, 0.82, (gg) => {
       fGuardDesk(gg, rnd);
       addLight(ctx, gg.wpos(-0.54, 1.16, -0.10), [1.0, 0.64, 0.28], 7.4, 1.16, { flicker: true });
-      addPropAnchor(ctx, gg, -0.52, 0.84, 0.14, 'clipping', '北城门宵禁查岗登记册');
+      addPropAnchor(ctx, gg, -0.52, 0.84, 0.14, 'clipping', '北境城门宵禁查岗登记册');
       addPropAnchor(ctx, gg, 0.56, 0.82, 0.16, 'candle', '城门哨卡牛油蜡烛');
       addPropAnchor(ctx, gg, -0.34, 0.784, 0.22, 'medkit', '急救药包');
     })) {

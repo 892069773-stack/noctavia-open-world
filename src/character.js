@@ -490,7 +490,61 @@
         this.vert(p, n, r.t, tu, tv, mat, ao, o.em || 0, o.weights(u, v, p), o.flag);
       }
     }
-    const P = this.P, Nm = this.N;
+    const P = this.P, Nm = this.N, Tm = this.T;
+    // Unify collapsed pole rings (e.g. dome caps, hat crowns, button/bead poles where r -> 0)
+    // so pole cap triangles never carry opposite radial normals that interpolate through (0,0,0) -> NaN on Safari Metal.
+    if (!wrapV && vs.length >= 2 && nc >= 3) {
+      for (const jPole of [0, vs.length - 1]) {
+        const rowStart = base + jPole * nc;
+        let cxP = 0, cyP = 0, czP = 0;
+        for (let i = 0; i < nc; i++) {
+          const p3 = (rowStart + i) * 3;
+          cxP += P[p3]; cyP += P[p3 + 1]; czP += P[p3 + 2];
+        }
+        cxP /= nc; cyP /= nc; czP /= nc;
+        let maxR2 = 0;
+        for (let i = 0; i < nc; i++) {
+          const p3 = (rowStart + i) * 3;
+          const dx = P[p3] - cxP, dy = P[p3 + 1] - cyP, dz = P[p3 + 2] - czP;
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 > maxR2) maxR2 = d2;
+        }
+        if (maxR2 < 2.25e-6) {
+          let snx = 0, sny = 0, snz = 0;
+          for (let i = 0; i < nc; i++) {
+            const p3 = (rowStart + i) * 3;
+            snx += Nm[p3]; sny += Nm[p3 + 1]; snz += Nm[p3 + 2];
+          }
+          let sl = Math.hypot(snx, sny, snz);
+          if (sl < 1e-4) {
+            const jAdj = jPole === 0 ? 1 : (vs.length - 2);
+            const adjStart = base + jAdj * nc;
+            let ax = 0, ay = 0, az = 0;
+            for (let i = 0; i < nc; i++) {
+              const p3 = (adjStart + i) * 3;
+              ax += P[p3]; ay += P[p3 + 1]; az += P[p3 + 2];
+            }
+            snx = cxP - ax / nc; sny = cyP - ay / nc; snz = czP - az / nc;
+            sl = Math.hypot(snx, sny, snz);
+          }
+          if (sl > 1e-6) {
+            snx /= sl; sny /= sl; snz /= sl;
+          } else {
+            snx = 0; sny = 1; snz = 0;
+          }
+          let tx = Math.abs(sny) < 0.9 ? snz : 1;
+          let ty = 0;
+          let tz = Math.abs(sny) < 0.9 ? -snx : 0;
+          const tl = Math.hypot(tx, ty, tz) || 1;
+          tx /= tl; ty /= tl; tz /= tl;
+          for (let i = 0; i < nc; i++) {
+            const p3 = (rowStart + i) * 3;
+            Nm[p3] = snx; Nm[p3 + 1] = sny; Nm[p3 + 2] = snz;
+            Tm[p3] = tx; Tm[p3 + 1] = ty; Tm[p3 + 2] = tz;
+          }
+        }
+      }
+    }
     const pushModelTri = (a, b, c) => {
       const a3 = a * 3, b3 = b * 3, c3 = c * 3;
       const e1x = P[b3] - P[a3], e1y = P[b3 + 1] - P[a3 + 1], e1z = P[b3 + 2] - P[a3 + 2];
@@ -3693,7 +3747,7 @@
       const cx = cp && Number.isFinite(cp[0]) ? cp[0] : st.x;
       const cy = cp && Number.isFinite(cp[1]) ? cp[1] : (st.y + 1.68);
       const cz = cp && Number.isFinite(cp[2]) ? cp[2] : st.z;
-      const camYaw = Number.isFinite(s && s.camYaw) ? s.camYaw : st.yaw;
+      const camYaw = wrapA(Number.isFinite(s && s.camYaw) ? s.camYaw : st.yaw);
       const camPitch = clamp(Number.isFinite(s && s.camPitch) ? s.camPitch : st.lastCamPitch, -1.45, 1.45);
       const reachTarget = clamp(Number.isFinite(s && s.fpReachScale) ? s.fpReachScale : 1.0, 0.45, 1.0);
 
@@ -3701,9 +3755,10 @@
       st.fpCamYaw = camYaw;
       st.fpCamPitch = camPitch;
 
+      const deltaYaw = wrapA(camYaw - st.fpPrevYaw);
       const rawDYaw = Number.isFinite(s && s.dYaw)
-        ? s.dYaw
-        : (dt > 1e-5 && !snap ? wrapA(camYaw - st.fpPrevYaw) / dt : 0);
+        ? (Math.abs(s.dYaw) > 25.0 ? 0 : s.dYaw)
+        : (dt > 1e-5 && !snap && Math.abs(deltaYaw) < 0.75 ? deltaYaw / dt : 0);
       st.fpPrevYaw = camYaw;
 
       const inter = s && s.interact && s.interact.type === 'door' ? s.interact : null;
@@ -3723,7 +3778,8 @@
         st.fpReachScale += (reachTarget - st.fpReachScale) * Math.min(1, dt * 18);
         const pushRate = doorTarget > st.fpDoorPush ? 20 : 12;
         st.fpDoorPush += (doorTarget - st.fpDoorPush) * Math.min(1, dt * pushRate);
-        const dPitch = dt > 1e-5 ? clamp((camPitch - st.fpPrevPitch) / dt, -5, 5) : 0;
+        const rawDPitch = camPitch - st.fpPrevPitch;
+        const dPitch = (dt > 1e-5 && Math.abs(rawDPitch) < 0.45) ? clamp(rawDPitch / dt, -5, 5) : 0;
         st.fpPrevPitch = camPitch;
         st.fpPitchLagV += ((-dPitch * 0.045 - st.fpPitchLag) * 34 - st.fpPitchLagV * 7.8) * dt;
         st.fpPitchLag = clamp(st.fpPitchLag + st.fpPitchLagV * dt, -0.18, 0.18);
@@ -3890,9 +3946,11 @@
     // ---------------- main update ----------------
     function update(dt, s) {
       s = s || {};
-      dt = Math.min(Math.max(+dt || 0, 0), 0.1);
-      const nx = Number.isFinite(s.x) ? s.x : 0, ny = Number.isFinite(s.y) ? s.y : 0, nz = Number.isFinite(s.z) ? s.z : 0;
-      const nyaw = Number.isFinite(s.yaw) ? s.yaw : 0;
+      dt = Number.isFinite(+dt) ? Math.min(Math.max(+dt, 0), 0.1) : 0;
+      const nx = Number.isFinite(s.x) ? s.x : (st.inited ? st.x : 0);
+      const ny = Number.isFinite(s.y) ? s.y : (st.inited ? st.y : 0);
+      const nz = Number.isFinite(s.z) ? s.z : (st.inited ? st.z : 0);
+      const nyaw = wrapA(Number.isFinite(s.yaw) ? s.yaw : (st.inited ? st.yaw : 0));
       if (Number.isFinite(s.camPitch)) st.lastCamPitch = clamp(s.camPitch, -1.45, 1.45);
       const gh = groundFn(s);
       const jdx = nx - st.x, jdz = nz - st.z;
@@ -4045,6 +4103,11 @@
       applyLanternLightProps();
 
       if (st.firstPerson) {
+        if (!wasFirstPerson) {
+          st.prevVF = vf;
+          st.accLean = 0;
+          st.yawRate = 0;
+        }
         st.moving = st.moving ? st.spd > 0.18 : st.spd > 0.35;
         if (st.moving) st.phase = (st.phase + st.spd * dt / gaitParams().Lc) % 1;
         updateFPViewmodel(dt, s, !wasFirstPerson || !st.fpPoseReady);
@@ -4687,18 +4750,61 @@
         }
       }
       }
-      // Ensure 100% CCW winding aligned with vertex normals on all emitted triangles
+      // Ensure 100% CCW winding aligned with vertex normals, 0 non-finite floats, AND 0 anti-parallel zero-crossing normals (Safari Metal NaN guard)
       for (let ti = off; ti < o; ti += 54) {
+        let triFinite = true;
+        for (let q = 0; q < 54; q++) {
+          if (!Number.isFinite(out[ti + q])) { triFinite = false; break; }
+        }
+        if (!triFinite) {
+          for (let v = 0; v < 3; v++) {
+            const b = ti + v * 18;
+            out[b] = st.x; out[b + 1] = st.y - 100.0; out[b + 2] = st.z;
+            out[b + 3] = 0; out[b + 4] = 1; out[b + 5] = 0;
+            out[b + 6] = 1; out[b + 7] = 0; out[b + 8] = 0; out[b + 9] = 1;
+            out[b + 10] = 0; out[b + 11] = 0; out[b + 12] = 7; out[b + 13] = 0.5;
+            out[b + 14] = 0; out[b + 15] = 0; out[b + 16] = 0; out[b + 17] = 0;
+          }
+          continue;
+        }
         const i1 = ti + 18, i2 = ti + 36;
         const e1x = out[i1] - out[ti], e1y = out[i1 + 1] - out[ti + 1], e1z = out[i1 + 2] - out[ti + 2];
         const e2x = out[i2] - out[ti], e2y = out[i2 + 1] - out[ti + 1], e2z = out[i2 + 2] - out[ti + 2];
-        const gx = e1y * e2z - e1z * e2y, gy = e1z * e2x - e1x * e2z, gz = e1x * e2y - e1y * e2x;
+        let gx = e1y * e2z - e1z * e2y, gy = e1z * e2x - e1x * e2z, gz = e1x * e2y - e1y * e2x;
         const nx = out[ti + 3] + out[i1 + 3] + out[i2 + 3];
         const ny = out[ti + 4] + out[i1 + 4] + out[i2 + 4];
         const nz = out[ti + 5] + out[i1 + 5] + out[i2 + 5];
         if (gx * nx + gy * ny + gz * nz < 0) {
           for (let k = 0; k < 18; k++) {
             const tmp = out[i1 + k]; out[i1 + k] = out[i2 + k]; out[i2 + k] = tmp;
+          }
+          gx = -gx; gy = -gy; gz = -gz;
+        }
+        const d01 = out[ti + 3] * out[i1 + 3] + out[ti + 4] * out[i1 + 4] + out[ti + 5] * out[i1 + 5];
+        const d12 = out[i1 + 3] * out[i2 + 3] + out[i1 + 4] * out[i2 + 4] + out[i1 + 5] * out[i2 + 5];
+        const d20 = out[i2 + 3] * out[ti + 3] + out[i2 + 4] * out[ti + 4] + out[i2 + 5] * out[ti + 5];
+        if (d01 < -0.50 || d12 < -0.50 || d20 < -0.50) {
+          const gl = Math.sqrt(gx * gx + gy * gy + gz * gz);
+          const fnx = gl > 1e-11 ? gx / gl : 0;
+          const fny = gl > 1e-11 ? gy / gl : 1;
+          const fnz = gl > 1e-11 ? gz / gl : 0;
+          for (let vi = ti; vi <= i2; vi += 18) {
+            let vnx = out[vi + 3] * 0.50 + fnx * 0.50;
+            let vny = out[vi + 4] * 0.50 + fny * 0.50;
+            let vnz = out[vi + 5] * 0.50 + fnz * 0.50;
+            const vnl = Math.sqrt(vnx * vnx + vny * vny + vnz * vnz) || 1;
+            vnx /= vnl; vny /= vnl; vnz /= vnl;
+            out[vi + 3] = vnx; out[vi + 4] = vny; out[vi + 5] = vnz;
+            let vtx = out[vi + 6], vty = out[vi + 7], vtz = out[vi + 8];
+            const dtn = vtx * vnx + vty * vny + vtz * vnz;
+            vtx -= vnx * dtn; vty -= vny * dtn; vtz -= vnz * dtn;
+            let vtl = Math.sqrt(vtx * vtx + vty * vty + vtz * vtz);
+            if (vtl < 1e-5) {
+              if (Math.abs(vny) < 0.9) { vtx = vnz; vty = 0; vtz = -vnx; }
+              else { vtx = 1; vty = 0; vtz = 0; }
+              vtl = Math.sqrt(vtx * vtx + vty * vty + vtz * vtz) || 1;
+            }
+            out[vi + 6] = vtx / vtl; out[vi + 7] = vty / vtl; out[vi + 8] = vtz / vtl;
           }
         }
       }
@@ -4715,8 +4821,13 @@
 
     function getLanternLight() {
       const L = st.light;
-      lightOut.x = L.x; lightOut.y = L.y; lightOut.z = L.z;
-      lightOut.r = L.r; lightOut.g = L.g; lightOut.b = L.b; lightOut.radius = L.radius;
+      lightOut.x = Number.isFinite(L.x) ? L.x : st.x;
+      lightOut.y = Number.isFinite(L.y) ? L.y : (st.y + 1.0);
+      lightOut.z = Number.isFinite(L.z) ? L.z : st.z;
+      lightOut.r = Number.isFinite(L.r) ? Math.max(0, L.r) : 0;
+      lightOut.g = Number.isFinite(L.g) ? Math.max(0, L.g) : 0;
+      lightOut.b = Number.isFinite(L.b) ? Math.max(0, L.b) : 0;
+      lightOut.radius = Number.isFinite(L.radius) ? Math.max(0, L.radius) : 0;
       return lightOut;
     }
 
@@ -4888,6 +4999,41 @@
           }
         }
         const nc = nu + 1;
+        if (nv >= 1 && nc >= 3) {
+          for (const jPole of [0, nv]) {
+            const rowStart = base + jPole * nc;
+            let cxP = 0, cyP = 0, czP = 0;
+            for (let i = 0; i < nc; i++) {
+              const p3 = (rowStart + i) * 3;
+              cxP += this.P[p3]; cyP += this.P[p3 + 1]; czP += this.P[p3 + 2];
+            }
+            cxP /= nc; cyP /= nc; czP /= nc;
+            let maxR2 = 0;
+            for (let i = 0; i < nc; i++) {
+              const p3 = (rowStart + i) * 3;
+              const dx = this.P[p3] - cxP, dy = this.P[p3 + 1] - cyP, dz = this.P[p3 + 2] - czP;
+              const d2 = dx * dx + dy * dy + dz * dz;
+              if (d2 > maxR2) maxR2 = d2;
+            }
+            if (maxR2 < 2.25e-6) {
+              let snx = 0, sny = 0, snz = 0;
+              for (let i = 0; i < nc; i++) {
+                const p3 = (rowStart + i) * 3;
+                snx += this.N[p3]; sny += this.N[p3 + 1]; snz += this.N[p3 + 2];
+              }
+              const sl = Math.hypot(snx, sny, snz) || 1;
+              snx /= sl; sny /= sl; snz /= sl;
+              let tx = Math.abs(sny) < 0.9 ? snz : 1, ty = 0, tz = Math.abs(sny) < 0.9 ? -snx : 0;
+              const tl = Math.hypot(tx, ty, tz) || 1;
+              tx /= tl; ty /= tl; tz /= tl;
+              for (let i = 0; i < nc; i++) {
+                const p3 = (rowStart + i) * 3;
+                this.N[p3] = snx; this.N[p3 + 1] = sny; this.N[p3 + 2] = snz;
+                this.T[p3] = tx; this.T[p3 + 1] = ty; this.T[p3 + 2] = tz;
+              }
+            }
+          }
+        }
         for (let j = 0; j < nv; j++) {
           for (let i = 0; i < nu; i++) {
             const a = base + j * nc + i, b = a + 1, c = a + nc + 1, d = a + nc;
@@ -5176,7 +5322,7 @@
       rSt.x = Number.isFinite(s.x) ? s.x : rSt.x;
       rSt.y = Number.isFinite(s.y) ? s.y : rSt.y;
       rSt.z = Number.isFinite(s.z) ? s.z : rSt.z;
-      const nyaw = Number.isFinite(s.yaw) ? s.yaw : rSt.yaw;
+      const nyaw = Number.isFinite(s.yaw) ? wrapA(s.yaw) : rSt.yaw;
       if (safeDt > 1e-5) {
         const dy = wrapA(nyaw - rSt.prevYaw) / safeDt;
         rSt.yawRate += (clamp(dy, -4, 4) - rSt.yawRate) * Math.min(1, safeDt * 8);
@@ -5371,6 +5517,65 @@
           emitV(p0x, p0y, p0z, unx, uny, unz, fx, fy, fz, 0.5, 0, cr, cg, cb);
           emitV(p1x, p1y, p1z, unx, uny, unz, fx, fy, fz, 0.5, 1, cr, cg, cb);
           emitV(pLx, pLy, pLz, unx, uny, unz, fx, fy, fz, 0, 0.5, cr, cg, cb);
+        }
+      }
+
+      // Ensure 100% CCW winding, 0 non-finite floats, AND 0 anti-parallel feather-edge normals (Safari Metal NaN guard)
+      for (let ti = off; ti < o; ti += 54) {
+        let triFinite = true;
+        for (let q = 0; q < 54; q++) {
+          if (!Number.isFinite(outF32[ti + q])) { triFinite = false; break; }
+        }
+        if (!triFinite) {
+          for (let v = 0; v < 3; v++) {
+            const b = ti + v * 18;
+            outF32[b] = rSt.x; outF32[b + 1] = rSt.y - 100.0; outF32[b + 2] = rSt.z;
+            outF32[b + 3] = 0; outF32[b + 4] = 1; outF32[b + 5] = 0;
+            outF32[b + 6] = 1; outF32[b + 7] = 0; outF32[b + 8] = 0; outF32[b + 9] = 1;
+            outF32[b + 10] = 0; outF32[b + 11] = 0; outF32[b + 12] = 7; outF32[b + 13] = 0.5;
+            outF32[b + 14] = 0; outF32[b + 15] = 0; outF32[b + 16] = 0; outF32[b + 17] = 0;
+          }
+          continue;
+        }
+        const i1 = ti + 18, i2 = ti + 36;
+        const e1x = outF32[i1] - outF32[ti], e1y = outF32[i1 + 1] - outF32[ti + 1], e1z = outF32[i1 + 2] - outF32[ti + 2];
+        const e2x = outF32[i2] - outF32[ti], e2y = outF32[i2 + 1] - outF32[ti + 1], e2z = outF32[i2 + 2] - outF32[ti + 2];
+        let gx = e1y * e2z - e1z * e2y, gy = e1z * e2x - e1x * e2z, gz = e1x * e2y - e1y * e2x;
+        const nx = outF32[ti + 3] + outF32[i1 + 3] + outF32[i2 + 3];
+        const ny = outF32[ti + 4] + outF32[i1 + 4] + outF32[i2 + 4];
+        const nz = outF32[ti + 5] + outF32[i1 + 5] + outF32[i2 + 5];
+        if (gx * nx + gy * ny + gz * nz < 0) {
+          for (let k = 0; k < 18; k++) {
+            const tmp = outF32[i1 + k]; outF32[i1 + k] = outF32[i2 + k]; outF32[i2 + k] = tmp;
+          }
+          gx = -gx; gy = -gy; gz = -gz;
+        }
+        const d01 = outF32[ti + 3] * outF32[i1 + 3] + outF32[ti + 4] * outF32[i1 + 4] + outF32[ti + 5] * outF32[i1 + 5];
+        const d12 = outF32[i1 + 3] * outF32[i2 + 3] + outF32[i1 + 4] * outF32[i2 + 4] + outF32[i1 + 5] * outF32[i2 + 5];
+        const d20 = outF32[i2 + 3] * outF32[ti + 3] + outF32[i2 + 4] * outF32[ti + 4] + outF32[i2 + 5] * outF32[ti + 5];
+        if (d01 < -0.50 || d12 < -0.50 || d20 < -0.50) {
+          const gl = Math.sqrt(gx * gx + gy * gy + gz * gz);
+          const fnx = gl > 1e-11 ? gx / gl : 0;
+          const fny = gl > 1e-11 ? gy / gl : 1;
+          const fnz = gl > 1e-11 ? gz / gl : 0;
+          for (let vi = ti; vi <= i2; vi += 18) {
+            let vnx = outF32[vi + 3] * 0.50 + fnx * 0.50;
+            let vny = outF32[vi + 4] * 0.50 + fny * 0.50;
+            let vnz = outF32[vi + 5] * 0.50 + fnz * 0.50;
+            const vnl = Math.sqrt(vnx * vnx + vny * vny + vnz * vnz) || 1;
+            vnx /= vnl; vny /= vnl; vnz /= vnl;
+            outF32[vi + 3] = vnx; outF32[vi + 4] = vny; outF32[vi + 5] = vnz;
+            let vtx = outF32[vi + 6], vty = outF32[vi + 7], vtz = outF32[vi + 8];
+            const dtn = vtx * vnx + vty * vny + vtz * vnz;
+            vtx -= vnx * dtn; vty -= vny * dtn; vtz -= vnz * dtn;
+            let vtl = Math.sqrt(vtx * vtx + vty * vty + vtz * vtz);
+            if (vtl < 1e-5) {
+              if (Math.abs(vny) < 0.9) { vtx = vnz; vty = 0; vtz = -vnx; }
+              else { vtx = 1; vty = 0; vtz = 0; }
+              vtl = Math.sqrt(vtx * vtx + vty * vty + vtz * vtz) || 1;
+            }
+            outF32[vi + 6] = vtx / vtl; outF32[vi + 7] = vty / vtl; outF32[vi + 8] = vtz / vtl;
+          }
         }
       }
 

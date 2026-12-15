@@ -1530,7 +1530,7 @@
     {
       id: 'city_gate',
       name: '北境城门值守哨卡',
-      quote: '1888年11月7日黄昏，金色余晖映照北城门石拱，值守卫兵正核验入城名册……',
+      quote: '1888年11月7日黄昏，金色余晖映照北境城门石拱，值守卫兵正核验入城名册……',
       x: 0.0,
       z: -318.0,
       yaw: 0.0,
@@ -12537,7 +12537,7 @@
       },
       cathedral_priest: mkIndoor('cathedral_priest', '圣诺克大教堂神父', '哥特圣殿祷告者', '圣诺克大教堂中殿', 'cathedral', 0.0, -9.5, Math.PI),
       gate_captain: {
-        id: 'gate_captain', name: '洛伦佐', role: '北城门守夜卫队长', locationLabel: '北境城门值守哨卡',
+        id: 'gate_captain', name: '洛伦佐', role: '北境城门守夜卫队长', locationLabel: '北境城门值守哨卡',
         indoor: false, buildingId: null,
         x: -4.2, y: 0.28, z: -321.5, yaw: 1.15, floorOffset: 0.0
       },

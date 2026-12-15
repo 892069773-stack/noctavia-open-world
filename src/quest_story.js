@@ -659,9 +659,9 @@
         id: 'guardhouse_ledger',
         actIndex: 1,
         puzzleId: null,
-        title: '北城门黄昏值班室 · 入城登记台账',
-        label: '北城门入城登记簿',
-        prompt: '[E] 检视值班室桌上的《北城门入城登记簿》',
+        title: '北境城门黄昏值班室 · 入城登记台账',
+        label: '北境城门入城登记簿',
+        prompt: '[E] 检视值班室桌上的《北境城门入城登记簿》',
         buildingId: 'city_gate_guardhouse',
         indoor: true,
         x: ledgerPos[0],
@@ -1237,7 +1237,7 @@
       const nextTarget = computeNextTargetInfo();
       let objectiveText = def.objective;
       if (!st.completed && st.actIndex === 1 && st.flags.act1TalkedGateCaptain) {
-        objectiveText = '步入北境城门西侧值班室，检视桌上的《北城门入城登记簿》完成黄昏入城核验';
+        objectiveText = '步入北境城门西侧值班室，检视桌上的《北境城门入城登记簿》完成黄昏入城核验';
       } else if (!st.completed && st.actIndex === 2 && st.flags.act1TalkedSacristan) {
         objectiveText = '前往主广场西北角的月影钟楼底层工坊，与老钟表匠马可校准镀金怀表密码 (11:07:21)';
       } else if (!st.completed && st.actIndex === 3 && st.flags.act3TalkedMaskArtisan) {
@@ -1747,8 +1747,8 @@
       let objective = def.objective;
       let hint = def.hint;
       if (!st.completed && st.actIndex === 1 && st.flags.act1TalkedGateCaptain) {
-        objective = '步入北城门西侧值班室，检视桌上的《北城门入城登记簿》完成入城核验';
-        hint = '推开北城门西侧值班室木门按 [E] 检视值班台账，或再次与洛伦佐交谈直接签发入城手令。';
+        objective = '步入北境城门西侧值班室，检视桌上的《北境城门入城登记簿》完成入城核验';
+        hint = '推开北境城门西侧值班室木门按 [E] 检视值班台账，或再次与洛伦佐交谈直接签发入城手令。';
       } else if (!st.completed && st.actIndex === 2 && st.flags.act1TalkedSacristan) {
         objective = '前往月影主广场西北角的钟楼底层工坊，校准老钟表匠马可的镀金怀表密码 (11:07:21)';
         hint = '钟楼位于主广场西北角，按 [Q] 可点亮右上角地图目标点，靠近马可按 [E] 交谈并拨准怀表指针。';
@@ -1772,7 +1772,7 @@
       const nextTarget = computeNextTargetInfo();
       return {
         totalChapters: TOTAL_CHAPTERS,
-        totalClues: 8,
+        totalClues: Object.keys(CLUE_DEFS).length,
         chapter: st.actIndex,
         actIndex: st.actIndex,
         actId: st.actId,
@@ -1986,7 +1986,7 @@
           actIndex: st.actIndex,
           actId: st.actId,
           message: st.actIndex === 1
-            ? '夜的第一章请与北城门卫队长洛伦佐对话或步入西侧值班室检视入城登记簿。'
+            ? '夜的第一章请与北境城门卫队长洛伦佐对话或步入西侧值班室检视入城登记簿。'
             : (st.actIndex === 3 ? '夜的第三章请前往水巷假面雕刻工坊与索菲娅对话或检视碎裂假面母模。' : '当前阶段尚无可用机关。'),
           puzzle: null
         };
@@ -2612,7 +2612,7 @@
         fromNpcId: 'gate_captain',
         unlockDoorId: 'door_city_gate_guardhouse',
         chime: actChanged ? 'chapter' : 'clue',
-        headline: actChanged ? '夜的第二章开启 · 停摆钟楼与镀金怀表' : '已核验北城门入城登记簿',
+        headline: actChanged ? '夜的第二章开启 · 停摆钟楼与镀金怀表' : '已核验北境城门入城登记簿',
         emit: false
       });
       if (actChanged) {
@@ -2945,7 +2945,7 @@
                 voiceKey: null,
                 cameraShot: 'medium',
                 gesture: 'solemn',
-                text: '“北城门外的暴雨终于停了，铁闸与石拱上落满银白月光与玫瑰花瓣。那尊潜入内城的白喙送葬人，真的随你的琴声消散了。”',
+                text: '“北境城门外的暴雨终于停了，铁闸与石拱上落满银白月光与玫瑰花瓣。那尊潜入内城的白喙送葬人，真的随你的琴声消散了。”',
                 choices: [
                   { label: '询问水城今夜是否已解除宵禁', tone: 'investigate', nextBeatId: 'lorenzo_epilogue_2' },
                   { label: '向卫队长洛伦佐致意道别', tone: 'farewell', action: 'close' }
@@ -3098,7 +3098,7 @@
                 cameraShot: 'medium',
                 gesture: 'solemn',
                 text: '“愿暮光庇佑你，年轻的琴师。请先回北境城门向卫队长洛伦佐办妥黄昏入城核验，再来祭坛取这页封存了七年的《夜曲》残稿吧。”',
-                choices: [{ label: '先返回北城门完成入城登记', tone: 'confirm', action: 'close' }]
+                choices: [{ label: '先返回北境城门完成入城登记', tone: 'confirm', action: 'close' }]
               })
             ]
           };
@@ -3197,7 +3197,7 @@
                 cameraShot: 'medium',
                 gesture: 'talk',
                 text: '“工坊的煤气灯刚点上——请先在北境城门完成洛伦佐卫队长的入城登记，再来瞧瞧这只古怪的镀金怀表！”',
-                choices: [{ label: '先完成北城门入城登记', tone: 'confirm', action: 'close' }]
+                choices: [{ label: '先完成北境城门入城登记', tone: 'confirm', action: 'close' }]
               })
             ]
           };
@@ -4226,7 +4226,7 @@
         if (st.actIndex < 3 && !st.completed) {
           return {
             ok: false, locked: true, anchorId: anchor.id,
-            message: '石膏母模上的铭文晦涩难辨，请先完成北城门入城核验并在钟楼工坊校准 11:07:21 怀表密码。',
+            message: '石膏母模上的铭文晦涩难辨，请先完成北境城门入城核验并在钟楼工坊校准 11:07:21 怀表密码。',
             actIndex: st.actIndex
           };
         }

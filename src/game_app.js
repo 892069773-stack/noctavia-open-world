@@ -119,10 +119,13 @@
   };
 
   function clamp(v, lo, hi) {
+    if (!Number.isFinite(v)) return lo;
     return v < lo ? lo : v > hi ? hi : v;
   }
 
   function lerp(a, b, t) {
+    if (!Number.isFinite(a)) return Number.isFinite(b) ? b : 0.0;
+    if (!Number.isFinite(b) || !Number.isFinite(t)) return a;
     return a + (b - a) * t;
   }
 
@@ -5510,7 +5513,7 @@
     return st.mode === 'firstperson';
   }
 
-  // Zero-GC live Player-vs-NPC capsule separation (>= 0.82m horizontal clearance for every humanoid NPC!)
+    // Zero-GC live Player-vs-NPC capsule separation (>= 0.86m horizontal clearance for every humanoid NPC!)
   function enforceNpcClearance(state, npcManager, collisionWorld, playerRadius, playerHeight, minNpcDist) {
     if (!npcManager) return false;
     const list = (typeof npcManager.getColliders === 'function')
@@ -5518,7 +5521,7 @@
       : (typeof npcManager.getNPCs === 'function' ? npcManager.getNPCs() : null);
     if (!Array.isArray(list) || list.length === 0) return false;
 
-    const minFloor = (minNpcDist !== undefined ? minNpcDist : 0.82);
+    const minFloor = (minNpcDist !== undefined ? minNpcDist : 0.86);
     let pushed = false;
     for (let pass = 0; pass < 2; pass++) {
       let passPush = false;
@@ -6810,6 +6813,7 @@
     }
 
     function applyFxOptions() {
+      pendingHistoryReset = true;
       if (typeof engine.setOptions === 'function') {
         engine.setOptions(Object.assign({}, fxOptions));
       }
@@ -7358,12 +7362,16 @@
     }
 
     let _intentionalPointerUnlock = false;
+    function getPointerLockedEl() {
+      return document.pointerLockElement || document.webkitPointerLockElement || null;
+    }
     function releasePointerLockSafe() {
       _intentionalPointerUnlock = true;
-      setTimeout(() => { _intentionalPointerUnlock = false; }, 160);
+      setTimeout(() => { _intentionalPointerUnlock = false; }, 180);
       try {
-        if (document.pointerLockElement && typeof document.exitPointerLock === 'function') {
-          document.exitPointerLock();
+        if (getPointerLockedEl()) {
+          if (typeof document.exitPointerLock === 'function') document.exitPointerLock();
+          else if (typeof document.webkitExitPointerLock === 'function') document.webkitExitPointerLock();
         }
       } catch (_) {}
     }
@@ -7735,6 +7743,11 @@
       } else {
         el.classList.add('hidden');
         if (activeModal === 'fullmap') activeModal = null;
+        dragging = false;
+        state._prevYaw = state.yaw;
+        state.dYaw = 0.0;
+        pendingHistoryReset = true;
+        lastMs = performance.now();
       }
       updateStoryHudUI();
       return { ok: true, open: activeModal === 'fullmap', mode: fullMapView.mode };
@@ -8112,12 +8125,15 @@
       }
 
       const p = saved.player || {};
-      state.px = Number.isFinite(p.px) ? p.px : 0.0;
-      state.pz = Number.isFinite(p.pz) ? p.pz : -324.0;
-      state.py = Number.isFinite(p.py) ? p.py : getGroundHeight(state.px, state.pz, 0.5);
-      state.yaw = Number.isFinite(p.yaw) ? p.yaw : 0.0;
+      const safeBound = Math.max(100.0, WORLD_BOUNDS - 4.0);
+      const defCp = (N.CHAPTER_CHECKPOINTS && N.CHAPTER_CHECKPOINTS[actNum]) || { x: 0.0, y: 0.28, z: -324.0, yaw: 0.0 };
+      state.px = Number.isFinite(p.px) ? clamp(p.px, -safeBound, safeBound) : defCp.x;
+      state.pz = Number.isFinite(p.pz) ? clamp(p.pz, -safeBound, safeBound) : defCp.z;
+      state.py = Number.isFinite(p.py) ? p.py : getGroundHeight(state.px, state.pz, (defCp.y || 0.28) + 0.5);
+      state.yaw = Number.isFinite(p.yaw) ? Math.atan2(Math.sin(p.yaw), Math.cos(p.yaw)) : (defCp.yaw || 0.0);
       state._prevYaw = state.yaw;
-      state.pitch = Number.isFinite(p.pitch) ? p.pitch : 0.03;
+      state.dYaw = 0.0;
+      state.pitch = Number.isFinite(p.pitch) ? clamp(p.pitch, -1.22, 1.22) : 0.03;
       state.vx = 0; state.vy = 0; state.vz = 0; state.speed = 0;
       state.stealth = !!p.stealth;
       state.stealthCrouchBlend = state.stealth ? 1.0 : 0.0;
@@ -8134,6 +8150,15 @@
 
       state.currentBuilding = bldgIndex.findBuildingAt(state.px, state.py + 0.85, state.pz);
       state.indoorBlend = state.currentBuilding ? 1.0 : 0.0;
+      enforceWorldAndNpcSafePose();
+      if (!state.currentBuilding && (!Number.isFinite(state.py) || state.py <= WATER_Y + 0.08)) {
+        state.px = defCp.x;
+        state.pz = defCp.z;
+        state.py = getGroundHeight(defCp.x, defCp.z, (defCp.y || 0.28) + 0.5);
+        state.yaw = defCp.yaw || 0.0;
+        state._prevYaw = state.yaw;
+        enforceWorldAndNpcSafePose();
+      }
       setMode((p.mode === 'walk' || p.mode === 'firstperson') ? p.mode : 'firstperson');
 
       if (weatherDirector) {
@@ -8244,6 +8269,10 @@
         state._settingsReturnToPause = false;
         el.classList.add('hidden');
         if (activeModal === 'pause') activeModal = null;
+        dragging = false;
+        state._prevYaw = state.yaw;
+        state.dYaw = 0.0;
+        pendingHistoryReset = true;
         lastMs = performance.now();
       }
       updateStoryHudUI();
@@ -8348,6 +8377,11 @@
           openPauseMenu(true);
           return { ok: true, open: false, returnedToPause: true };
         }
+        dragging = false;
+        state._prevYaw = state.yaw;
+        state.dYaw = 0.0;
+        pendingHistoryReset = true;
+        lastMs = performance.now();
       }
       updateStoryHudUI();
       return { ok: true, open: activeModal === 'settings' };
@@ -8366,6 +8400,11 @@
       if (sCard) sCard.classList.add('hidden');
       if (fCard) fCard.classList.add('hidden');
       state.hidePlayer = false;
+      dragging = false;
+      clearActiveKeys();
+      state._prevYaw = state.yaw;
+      state.dYaw = 0.0;
+      lastMs = performance.now();
       pendingHistoryReset = true;
       if (state.mode === 'firstperson') {
         const fpCam = computeFirstPersonCamera(0.016);
@@ -8501,7 +8540,9 @@
       state.py = getGroundHeight(cp1.x, cp1.z, (cp1.y || 0.28) + 0.5);
       state.yaw = cp1.yaw !== undefined ? cp1.yaw : 0.0;
       state._prevYaw = state.yaw;
+      state.dYaw = 0.0;
       state.pitch = 0.04;
+      enforceWorldAndNpcSafePose();
       setMode('firstperson');
       resetWingtipTrails();
       state.ravenMorphBurstT = 0.0;
@@ -8753,6 +8794,7 @@
       currentQuality = q;
       if (fromUser) userLockedQuality = true;
       lowFpsTimer = 0.0;
+      pendingHistoryReset = true;
       if (typeof engine.setQuality === 'function') {
         engine.setQuality(q);
       }
@@ -8788,6 +8830,7 @@
     function setRenderScale(mode, announce) {
       const m = ['auto', 'native1x', 'quality', 'native2x'].includes(mode) ? mode : 'auto';
       currentRenderScale = m;
+      pendingHistoryReset = true;
       if (typeof engine.setRenderScale === 'function') {
         engine.setRenderScale(m);
       }
@@ -9185,6 +9228,13 @@
           state._pendingDialogueFeedback = null;
           applyQuestFeedbackPayload(pendingFb);
         }
+      }
+      if (prev) {
+        dragging = false;
+        state._prevYaw = state.yaw;
+        state.dYaw = 0.0;
+        pendingHistoryReset = true;
+        lastMs = performance.now();
       }
     }
 
@@ -9622,7 +9672,7 @@
 
       const clues = qs.clues || [];
       const keepsakes = qs.keepsakes || [];
-      if (clueCountEl) clueCountEl.textContent = clues.length + ' / ' + (qs.totalClues || 6);
+      if (clueCountEl) clueCountEl.textContent = clues.length + ' / ' + (qs.totalClues || 12);
       if (ksCountEl) ksCountEl.textContent = keepsakes.length + ' / 1';
       if (actTitleEl) actTitleEl.textContent = qs.title || '';
       if (actObjEl) actObjEl.textContent = qs.objective || '';
@@ -9630,7 +9680,7 @@
 
       if (cluesListEl) {
         if (clues.length === 0) {
-          cluesListEl.innerHTML = '<div class="rounded-xl bg-black/30 border border-white/10 p-3 nocturne-muted">尚未收录调查证物。请先步入圣诺克大教堂，与圣器监护人巴尔达萨雷交谈。</div>';
+          cluesListEl.innerHTML = '<div class="rounded-xl bg-black/30 border border-white/10 p-3 nocturne-muted">尚未收录调查证物。请先在北境城门值守哨卡与卫队长洛伦佐交谈，并核验西侧值班室入城登记簿。</div>';
         } else {
           cluesListEl.innerHTML = clues.map(c => (
             '<div class="rounded-xl bg-black/35 border border-amber-200/20 p-2.5 space-y-1">' +
@@ -11013,7 +11063,8 @@
       audio.resumeNow();
       if (activeModal !== 'puzzle' || !currentPuzzleData || currentPuzzleData.type !== 'piano_motif') {
         const qs = questStory.getQuestState();
-        const isQuest = !qs.completed && qs.actIndex === 4 && !(qs.activePuzzle && qs.activePuzzle.solved);
+        const pianoAct = (typeof qs.pianoQuestActIndex === 'number') ? qs.pianoQuestActIndex : 6;
+        const isQuest = !qs.completed && (qs.actIndex === pianoAct || qs.actId === 'act_6') && !(qs.activePuzzle && qs.activePuzzle.type === 'piano_motif' && qs.activePuzzle.solved);
         const openRes = questStory.openPianoConcertUI({
           source: 'rotunda',
           kind: 'grand',
@@ -11907,6 +11958,11 @@
       if (!state.spyglass.active) return { ok: false };
       state.spyglass.active = false;
       state.hidePlayer = false;
+      dragging = false;
+      clearActiveKeys();
+      state._prevYaw = state.yaw;
+      state.dYaw = 0.0;
+      lastMs = performance.now();
       pendingHistoryReset = true;
       showToast('已收起黄铜望远镜');
       return { ok: true, spyglass: Object.assign({}, state.spyglass) };
@@ -12111,7 +12167,7 @@
       }
 
       const npcNear = npcManager ? npcManager.getNearestInteractable(state.px, state.py, state.pz, 3.1) : null;
-      const anchorNear = questStory ? questStory.getNearestInteractable(state.px, state.py, state.pz, 3.1) : null;
+      const anchorNear = questStory ? questStory.getNearestInteractable(state.px, state.py, state.pz, 3.8) : null;
       if (npcNear && anchorNear) {
         if (anchorNear.dist <= npcNear.dist) {
           return { kind: 'quest_anchor', anchor: anchorNear, dist: anchorNear.dist };
@@ -12142,7 +12198,7 @@
       // Anytime Rotunda Grand Piano (dynamic center)
       if (!state.currentBuilding) {
         const dRot = Math.hypot(state.px - pianoCenter[0], state.pz - pianoCenter[2]);
-        if (dRot <= 3.4 && Math.abs(state.py - pianoCenter[1]) <= 2.5) {
+        if (dRot <= 3.8 && Math.abs(state.py - pianoCenter[1]) <= 2.5) {
           return { kind: 'rotunda_piano', dist: dRot };
         }
       }
@@ -12436,9 +12492,10 @@
       if (target && (target.kind === 'interior_piano' || target.kind === 'rotunda_piano') && questStory) {
         const isRotunda = target.kind === 'rotunda_piano';
         const qs = questStory.getQuestState();
-        const isQuest = isRotunda && !qs.completed && qs.actIndex === 4 && !(qs.activePuzzle && qs.activePuzzle.solved);
+        const pianoAct = (typeof qs.pianoQuestActIndex === 'number') ? qs.pianoQuestActIndex : 6;
+        const isQuest = isRotunda && !qs.completed && (qs.actIndex === pianoAct || qs.actId === 'act_6') && !(qs.activePuzzle && qs.activePuzzle.type === 'piano_motif' && qs.activePuzzle.solved);
         if (storyModeActive && storyStage < 3 && !isQuest) {
-          showToast('夜的七章调查中 · 抵达「夜的第七章」落笔终场后方能奏响《夜曲》');
+          showToast('夜的七章调查中 · 完成第五章修道院密卷后方能在此奏响《夜曲》');
           return target;
         }
         const res = questStory.openPianoConcertUI({
@@ -12584,7 +12641,8 @@
     // Input handling with strict modal isolation & Tab preventDefault
     const keys = {};
     window.addEventListener('keydown', e => {
-      const k = e.key.toLowerCase();
+      const k = (e && typeof e.key === 'string') ? e.key.toLowerCase() : '';
+      if (!k) return;
       if (activeModal === 'pause') {
         if (k === 'escape' && !e.repeat) {
           e.preventDefault();
@@ -12751,7 +12809,12 @@
         triggerBasketThrowOrUse();
       }
       else if (k === 'u' && !e.repeat) {
-        triggerUseMedkit();
+        const wiNowU = worldInteractions ? worldInteractions.getState() : null;
+        if (state.injured && wiNowU && (wiNowU.medkitCount || 0) > 0) {
+          triggerUseMedkit();
+        } else {
+          toggleQuestCollapse();
+        }
       }
       else if (k === 't') {
         const tp = safeTramPose(state.tramProgress);
@@ -12774,7 +12837,6 @@
       else if (k === 'h') toggleHud();
       else if (k === 'm' && !e.repeat) openFullMap();
       else if (k === 'j') openJournalModal();
-      else if (k === 'u' && !e.repeat) toggleQuestCollapse();
       else if (k === 'e') triggerLandmarkAction();
       else if (k === 'escape' && !e.repeat) {
         if (state.pianoSoloTimer > 0) {
@@ -12787,35 +12849,126 @@
         }
       }
     });
-    window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
-
-    let dragging = false, lx = 0, ly = 0;
-    let pointerLocked = false;
-    document.addEventListener('pointerlockchange', () => {
-      const wasLocked = pointerLocked;
-      pointerLocked = (document.pointerLockElement === canvas);
-      if (pointerLocked) dragging = false;
-      canvas.style.cursor = pointerLocked ? 'none' : (state.mode === 'firstperson' ? 'crosshair' : 'grab');
-      // Safari / Browser 1P Esc UX: pressing Esc once exits Pointer Lock without firing keydown Escape — auto-open Pause Menu!
-      if (wasLocked && !pointerLocked && !_intentionalPointerUnlock && !qaMode && !activeModal && !state.titleMenuActive && !(state.openingCutscene && state.openingCutscene.active) && !(state.finaleCutscene && state.finaleCutscene.active)) {
-        openPauseMenu(true);
+    window.addEventListener('keyup', e => {
+      const k = (e && typeof e.key === 'string') ? e.key.toLowerCase() : '';
+      if (!k) return;
+      if (k === 'meta') {
+        clearActiveKeys();
+      } else {
+        keys[k] = false;
+      }
+    });
+    window.addEventListener('blur', () => {
+      clearActiveKeys();
+      dragging = false;
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        clearActiveKeys();
+        dragging = false;
+      } else {
+        lastMs = performance.now();
+        pendingHistoryReset = true;
       }
     });
 
+    let dragging = false, lx = 0, ly = 0;
+    let pointerLocked = false;
+    let _plockWarmupMoves = 0;
+    let _plockEnteredAtMs = 0;
+    let _lastPlockEventTs = -1;
+
+    function syncPointerLockState() {
+      const wasLocked = pointerLocked;
+      pointerLocked = (getPointerLockedEl() === canvas);
+      if (pointerLocked) {
+        dragging = false;
+        if (!wasLocked) {
+          _plockWarmupMoves = 2;
+          _plockEnteredAtMs = performance.now();
+          state._prevYaw = state.yaw;
+          state.dYaw = 0.0;
+          pendingHistoryReset = true;
+        }
+      } else if (wasLocked) {
+        dragging = false;
+        _plockWarmupMoves = 0;
+        pendingHistoryReset = true;
+      }
+      canvas.style.cursor = pointerLocked ? 'none' : (state.mode === 'firstperson' ? 'crosshair' : 'grab');
+      // Safari / Browser 1P Esc UX: pressing Esc exits Pointer Lock without firing keydown Escape — auto-open Pause Menu!
+      if (wasLocked && !pointerLocked && !_intentionalPointerUnlock && !qaMode && !activeModal && !state.titleMenuActive && !(state.openingCutscene && state.openingCutscene.active) && !(state.finaleCutscene && state.finaleCutscene.active)) {
+        openPauseMenu(true);
+      }
+    }
+    document.addEventListener('pointerlockchange', syncPointerLockState);
+    document.addEventListener('webkitpointerlockchange', syncPointerLockState);
+    document.addEventListener('pointerlockerror', () => { pointerLocked = false; dragging = false; });
+    document.addEventListener('webkitpointerlockerror', () => { pointerLocked = false; dragging = false; });
+
     canvas.addEventListener('click', () => {
-      if (state.mode === 'firstperson' && !pointerLocked && typeof canvas.requestPointerLock === 'function') {
+      const canLock = (
+        state.mode === 'firstperson' &&
+        !pointerLocked &&
+        !activeModal &&
+        !state.titleMenuActive &&
+        !(state.openingCutscene && state.openingCutscene.active) &&
+        !(state.finaleCutscene && state.finaleCutscene.active) &&
+        state.killerCapturedTimer <= 0
+      );
+      const reqFn = canvas.requestPointerLock || canvas.webkitRequestPointerLock;
+      if (canLock && typeof reqFn === 'function') {
+        dragging = false;
         try {
-          const res = canvas.requestPointerLock();
+          const res = reqFn.call(canvas);
           if (res && typeof res.catch === 'function') res.catch(() => {});
         } catch (_) {}
       }
     });
 
+    function applyPointerLockedLookDelta(e) {
+      if (state.mode !== 'firstperson' || getPointerLockedEl() !== canvas) return false;
+      if (activeModal || state.titleMenuActive || (state.openingCutscene && state.openingCutscene.active) || (state.finaleCutscene && state.finaleCutscene.active)) {
+        return true;
+      }
+      // Deduplicate when both pointermove and mousemove fire for the same OS input tick in Safari/WebKit
+      const ts = (e && typeof e.timeStamp === 'number') ? e.timeStamp : -1;
+      if (ts > 0 && Math.abs(ts - _lastPlockEventTs) < 0.05) return true;
+      _lastPlockEventTs = ts;
+
+      const rawDx = (e && Number.isFinite(e.movementX)) ? e.movementX : ((e && Number.isFinite(e.webkitMovementX)) ? e.webkitMovementX : 0);
+      const rawDy = (e && Number.isFinite(e.movementY)) ? e.movementY : ((e && Number.isFinite(e.webkitMovementY)) ? e.webkitMovementY : 0);
+      if (rawDx === 0 && rawDy === 0) return true;
+
+      // Drop Safari macOS synthetic cursor-to-center warp delta right after entering Pointer Lock (~60ms / first 2 moves)
+      const sinceLockMs = performance.now() - _plockEnteredAtMs;
+      if (_plockWarmupMoves > 0) {
+        _plockWarmupMoves--;
+        if (sinceLockMs < 85 || Math.abs(rawDx) > 24 || Math.abs(rawDy) > 24) {
+          return true;
+        }
+      } else if (sinceLockMs < 60 && (Math.abs(rawDx) > 48 || Math.abs(rawDy) > 48)) {
+        return true;
+      }
+      // Reject abnormal OS warp outliers and clamp per-event look deltas
+      if (Math.abs(rawDx) > 360 || Math.abs(rawDy) > 360) return true;
+      const dx = clamp(rawDx, -120, 120);
+      const dy = clamp(rawDy, -120, 120);
+      const sensMult = clamp(Number.isFinite(state.mouseSensitivity) ? state.mouseSensitivity : 1.0, 0.25, 3.0);
+      const nextYaw = state.yaw + dx * 0.0036 * sensMult;
+      state.yaw = Number.isFinite(nextYaw) ? Math.atan2(Math.sin(nextYaw), Math.cos(nextYaw)) : 0.0;
+      const nextPitch = state.pitch - dy * 0.0032 * sensMult;
+      state.pitch = Number.isFinite(nextPitch) ? clamp(nextPitch, -1.22, 1.22) : 0.0;
+      return true;
+    }
+
     canvas.addEventListener('pointerdown', e => {
-      dragging = true;
-      lx = e.clientX;
-      ly = e.clientY;
-      if (!pointerLocked) {
+      if (getPointerLockedEl() === canvas) {
+        dragging = false;
+      } else {
+        dragging = true;
+        lx = Number.isFinite(e.clientX) ? e.clientX : 0;
+        ly = Number.isFinite(e.clientY) ? e.clientY : 0;
         try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
       }
       if (state.pianoSoloTimer > 0) {
@@ -12824,32 +12977,34 @@
       }
     });
     canvas.addEventListener('pointermove', e => {
-      if (state.titleMenuActive || (state.openingCutscene && state.openingCutscene.active)) return;
-      const sensMult = state.mouseSensitivity || 1.0;
-      if (state.mode === 'firstperson' && document.pointerLockElement === canvas) {
-        const dx = e.movementX || 0;
-        const dy = e.movementY || 0;
-        state.yaw += dx * 0.0036 * sensMult;
-        state.pitch = clamp(state.pitch - dy * 0.0032 * sensMult, -1.25, 1.25);
-        return;
-      }
+      if (state.titleMenuActive || (state.openingCutscene && state.openingCutscene.active) || activeModal) return;
+      if (applyPointerLockedLookDelta(e)) return;
       if (!dragging) return;
+      if (!Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) return;
+      const sensMult = clamp(Number.isFinite(state.mouseSensitivity) ? state.mouseSensitivity : 1.0, 0.25, 3.0);
+      const dClientX = clamp(e.clientX - lx, -180, 180);
+      const dClientY = clamp(e.clientY - ly, -180, 180);
+      lx = e.clientX;
+      ly = e.clientY;
       if (state.spyglass && state.spyglass.active) {
         const sens = 0.0042 * sensMult * clamp(state.spyglass.fov / 36.0, 0.35, 1.0);
-        state.spyglass.yaw += (e.clientX - lx) * sens;
-        state.spyglass.pitch = clamp(state.spyglass.pitch - (e.clientY - ly) * sens * 0.85, -0.45, 0.35);
-        lx = e.clientX;
-        ly = e.clientY;
+        state.spyglass.yaw += dClientX * sens;
+        state.spyglass.pitch = clamp(state.spyglass.pitch - dClientY * sens * 0.85, -0.45, 0.35);
         return;
       }
       const isFP = state.mode === 'firstperson';
-      const pLo = isFP ? -1.25 : -0.78;
-      const pHi = isFP ? 1.25 : 0.58;
-      state.yaw += (e.clientX - lx) * 0.0052 * sensMult;
-      state.pitch = clamp(state.pitch - (e.clientY - ly) * 0.0044 * sensMult, pLo, pHi);
+      const pLo = isFP ? -1.22 : -0.78;
+      const pHi = isFP ? 1.22 : 0.58;
+      const nextYaw = state.yaw + dClientX * 0.0052 * sensMult;
+      state.yaw = Number.isFinite(nextYaw) ? Math.atan2(Math.sin(nextYaw), Math.cos(nextYaw)) : 0.0;
+      state.pitch = clamp(state.pitch - dClientY * 0.0044 * sensMult, pLo, pHi);
       if (!isFP) state.lookOffsetY += (1.68 - state.lookOffsetY) * 0.15;
-      lx = e.clientX;
-      ly = e.clientY;
+    });
+    // Safari WebKit fallback when Pointer Lock delivers deltas on mousemove instead of pointermove
+    document.addEventListener('mousemove', e => {
+      if (getPointerLockedEl() === canvas) {
+        applyPointerLockedLookDelta(e);
+      }
     });
     canvas.addEventListener('pointerup', () => { dragging = false; });
     canvas.addEventListener('pointercancel', () => { dragging = false; });
@@ -13707,8 +13862,15 @@
       writeMorphBurstFeathers
     };
 
+    let _lastCanvasCssW = 0;
+    let _lastCanvasCssH = 0;
+    let _lastCanvasDpr = 0;
     function handleResize() {
+      _lastCanvasCssW = canvas.clientWidth | 0;
+      _lastCanvasCssH = canvas.clientHeight | 0;
+      _lastCanvasDpr = window.devicePixelRatio || 1;
       if (typeof engine.resize === 'function') engine.resize();
+      pendingHistoryReset = true;
     }
     window.addEventListener('resize', handleResize);
     handleResize();
@@ -13731,6 +13893,20 @@
     const gondolaWakeScratch = [0, 0, 0, 0];
     const _chorusLightScratch = { x: 0, y: 0, z: 0, r: 0, g: 0, b: 0, radius: 26.0 };
     const _chorusConeScratch = { x: 0, y: 0, z: 0, r: 0, g: 0, b: 0, height: 14.5, radius: 5.8 };
+    const _lastValidPose = {
+      px: Number.isFinite(state.px) ? state.px : 0.0,
+      py: Number.isFinite(state.py) ? state.py : 0.28,
+      pz: Number.isFinite(state.pz) ? state.pz : -324.0,
+      yaw: Number.isFinite(state.yaw) ? state.yaw : 0.0,
+      pitch: Number.isFinite(state.pitch) ? clamp(state.pitch, -1.22, 1.22) : 0.04,
+      camX: Number.isFinite(state._frameCamPos[0]) ? state._frameCamPos[0] : 0.0,
+      camY: Number.isFinite(state._frameCamPos[1]) ? state._frameCamPos[1] : 1.96,
+      camZ: Number.isFinite(state._frameCamPos[2]) ? state._frameCamPos[2] : -324.0,
+      lookX: Number.isFinite(state._frameLookAt[0]) ? state._frameLookAt[0] : 0.0,
+      lookY: Number.isFinite(state._frameLookAt[1]) ? state._frameLookAt[1] : 1.96,
+      lookZ: Number.isFinite(state._frameLookAt[2]) ? state._frameLookAt[2] : -328.0,
+      fovDeg: Number.isFinite(state._frameFovDeg) ? state._frameFovDeg : 62.0
+    };
     let lastMs = performance.now();
     let lastRenderedMs = 0;
     let hudAccum = 0.0;
@@ -13753,8 +13929,8 @@
         const clampedRel = clamp(relYaw, -0.96, 0.96); // +/-55 deg peep-slit head look around street-facing spotYaw
         state.yaw = spotYaw + clampedRel;
       }
-      const yaw = state.yaw;
-      const pitch = clamp(state.pitch, isBinHide ? -0.32 : (state.hiding ? -0.55 : -1.25), isBinHide ? 0.36 : (state.hiding ? 0.55 : 1.25));
+      const yaw = Number.isFinite(state.yaw) ? state.yaw : 0.0;
+      const pitch = clamp(Number.isFinite(state.pitch) ? state.pitch : 0.0, isBinHide ? -0.32 : (state.hiding ? -0.55 : -1.22), isBinHide ? 0.36 : (state.hiding ? 0.55 : 1.22));
       state.pitch = pitch;
       const fwdX = Math.sin(yaw), fwdZ = -Math.cos(yaw);
       const rightX = Math.cos(yaw), rightZ = Math.sin(yaw);
@@ -13767,11 +13943,13 @@
       const targetCrouch = (state.stealth && !state.seated && !state.hiding) ? (state.darkRunning ? 0.30 : 1.0) : 0.0;
       state.stealthCrouchBlend = lerp(state.stealthCrouchBlend || 0.0, targetCrouch, Math.min(1.0, (dt || 0.016) * 9.5));
 
-      const moveAlpha = clamp((state.speed || 0) / 5.5, 0.0, 1.0);
+      const safeSpeed = Number.isFinite(state.speed) ? state.speed : 0.0;
+      const safeWalkPhase = Number.isFinite(state.walkPhase) ? state.walkPhase : 0.0;
+      const moveAlpha = clamp(safeSpeed / 5.5, 0.0, 1.0);
       const bobScale = lerp(1.0, 0.52, state.stealthCrouchBlend);
-      const strideBobY = state.speed > 0.25
-        ? Math.sin(state.walkPhase * 2.0) * 0.022 * moveAlpha * bobScale
-        : Math.sin(state.time * 1.45) * 0.004;
+      const strideBobY = safeSpeed > 0.25
+        ? Math.sin(safeWalkPhase * 2.0) * 0.022 * moveAlpha * bobScale
+        : Math.sin((Number.isFinite(state.time) ? state.time : 0.0) * 1.45) * 0.004;
 
       let eyeX = state.px;
       let eyeZ = state.pz;
@@ -13821,7 +13999,7 @@
             if (nc.isCat || nc.kind === 'cat' || (nc.id && String(nc.id).indexOf('cat_') === 0) || rawR < 0.22) continue;
             const ny = nc.y0 !== undefined ? nc.y0 : (nc.y !== undefined ? nc.y : state.py);
             if (Math.abs(state.py - ny) > 1.85) continue;
-            const req = Math.max(0.82, rawR + 0.32);
+            const req = Math.max(0.86, rawR + 0.36);
             const dx = eyeX - nc.x;
             const dz = eyeZ - nc.z;
             const d2 = dx * dx + dz * dz;
@@ -14170,10 +14348,13 @@
         }
       }
       lastRenderedMs = nowMs;
-      const rawDt = Math.min(0.05, Math.max(0.001, (nowMs - lastMs) * 0.001));
-      lastMs = nowMs;
+      const rawDeltaSec = Number.isFinite(nowMs - lastMs) ? (nowMs - lastMs) * 0.001 : 0.016;
+      const rawDt = Math.min(0.05, Math.max(0.001, rawDeltaSec));
+      lastMs = Number.isFinite(nowMs) ? nowMs : performance.now();
       const isSimPaused = !!(state.paused || activeModal === 'pause' || (activeModal === 'settings' && state._settingsReturnToPause));
       const dt = isSimPaused ? 0.0 : rawDt;
+      if (!Number.isFinite(state.time)) state.time = 0.0;
+      if (!Number.isFinite(state.fpsSmooth)) state.fpsSmooth = 60.0;
       state.time += dt;
       state.fpsSmooth = state.fpsSmooth * 0.92 + (1.0 / rawDt) * 0.08;
       if (storyModeActive && !isSimPaused && !state.titleMenuActive && state.killerCapturedTimer <= 0 && !state.injured) {
@@ -14209,6 +14390,38 @@
       state.tramProgress = (state.tramProgress + dt * 0.0105) % 1.0;
       updateRavens(ravens, dt, state.time, state.px, state.pz);
 
+      // Sanitize player coordinates/angles BEFORE simulation so NaN/Inf can never enter movement or camera math
+      if (!Number.isFinite(state.px) || !Number.isFinite(state.py) || !Number.isFinite(state.pz)) {
+        state.px = _lastValidPose.px;
+        state.py = _lastValidPose.py;
+        state.pz = _lastValidPose.pz;
+        state.vx = 0;
+        state.vz = 0;
+        state.speed = 0;
+        pendingHistoryReset = true;
+      }
+      if (!Number.isFinite(state.vx)) state.vx = 0;
+      if (!Number.isFinite(state.vz)) state.vz = 0;
+      if (!Number.isFinite(state.speed)) state.speed = 0;
+      if (!Number.isFinite(state.walkPhase)) state.walkPhase = 0;
+      if (!Number.isFinite(state.indoorBlend)) state.indoorBlend = state.currentBuilding ? 1.0 : 0.0;
+      if (!Number.isFinite(state.smoothFovDeg)) state.smoothFovDeg = state.baseFovDeg || 62.0;
+      if (!Number.isFinite(state.stealthCrouchBlend)) state.stealthCrouchBlend = state.stealth ? 1.0 : 0.0;
+      if (!Number.isFinite(state.smoothCamDist)) state.smoothCamDist = state.camDist || 7.6;
+      if (!Number.isFinite(state.tramProgress)) state.tramProgress = 0.015;
+      if (!Number.isFinite(state.gondolaT)) state.gondolaT = 0.0;
+      if (!Number.isFinite(state.yaw)) {
+        state.yaw = _lastValidPose.yaw;
+        state._prevYaw = _lastValidPose.yaw;
+        pendingHistoryReset = true;
+      }
+      if (!Number.isFinite(state.pitch)) {
+        state.pitch = _lastValidPose.pitch;
+        pendingHistoryReset = true;
+      } else {
+        state.pitch = clamp(state.pitch, -1.22, 1.22);
+      }
+
       const fwdX = Math.sin(state.yaw), fwdZ = -Math.cos(state.yaw);
       const rightX = Math.cos(state.yaw), rightZ = Math.sin(state.yaw);
 
@@ -14216,10 +14429,10 @@
       const inF = modalBlocked ? 0 : ((keys['w'] || keys['arrowup'] ? 1 : 0) - (keys['s'] || keys['arrowdown'] ? 1 : 0));
       const inR = modalBlocked ? 0 : ((keys['d'] || keys['arrowright'] ? 1 : 0) - (keys['a'] || keys['arrowleft'] ? 1 : 0));
 
-      let dyYaw = state.yaw - state._prevYaw;
-      while (dyYaw > Math.PI) dyYaw -= Math.PI * 2;
-      while (dyYaw < -Math.PI) dyYaw += Math.PI * 2;
-      state.dYaw = dt > 1e-5 ? (dyYaw / dt) : 0.0;
+      const rawDyYaw = state.yaw - (Number.isFinite(state._prevYaw) ? state._prevYaw : state.yaw);
+      const dyYaw = Number.isFinite(rawDyYaw) ? Math.atan2(Math.sin(rawDyYaw), Math.cos(rawDyYaw)) : 0.0;
+      if (Math.abs(dyYaw) > 0.45) pendingHistoryReset = true;
+      state.dYaw = dt > 1e-5 ? clamp(dyYaw / dt, -10.0, 10.0) : 0.0;
       state._prevYaw = state.yaw;
 
       let camX, camY, camZ, lookX, lookY, lookZ;
@@ -14547,13 +14760,15 @@
             }
           }
           const actualMoved = Math.hypot(state.px - prevX, state.pz - prevZ);
-          state.speed = actualMoved / dt;
-          if (actualMoved < Math.hypot(state.vx, state.vz) * dt * 0.35) {
+          state.speed = dt > 1e-6 ? (actualMoved / dt) : 0.0;
+          if (dt > 1e-6 && actualMoved < Math.hypot(state.vx, state.vz) * dt * 0.35) {
             state.vx *= 0.25;
             state.vz *= 0.25;
           }
-          state.walkPhase += state.speed * dt * 1.45;
-          if (!state.stealth || state.darkRunning || state.speed > 2.2) {
+          if (dt > 1e-6 && Number.isFinite(actualMoved)) {
+            state.walkPhase += actualMoved * 1.45;
+          }
+          if (dt > 1e-6 && (!state.stealth || state.darkRunning || state.speed > 2.2)) {
             triggerStrideFootsteps(actualMoved, state.speed, state.isSprinting || state.darkRunning);
           }
           if (moving && state.mode === 'walk') {
@@ -14774,6 +14989,72 @@
         lookZ = state.qaCameraOverride.lookAt[2];
       }
 
+      // Detect dynamic canvas CSS/DPR shifts (e.g. Safari Pointer-Lock top banner appearance/dismissal) & reset TAA history
+      const curCw = canvas.clientWidth | 0;
+      const curCh = canvas.clientHeight | 0;
+      const curDpr = window.devicePixelRatio || 1;
+      if (curCw > 0 && curCh > 0 && (curCw !== _lastCanvasCssW || curCh !== _lastCanvasCssH || curDpr !== _lastCanvasDpr)) {
+        _lastCanvasCssW = curCw;
+        _lastCanvasCssH = curCh;
+        _lastCanvasDpr = curDpr;
+        if (typeof engine.resize === 'function') engine.resize();
+        pendingHistoryReset = true;
+      }
+
+      // Per-frame finite & non-degenerate camera/player pose guard before render_engine
+      if (!Number.isFinite(state.px) || !Number.isFinite(state.py) || !Number.isFinite(state.pz)) {
+        state.px = _lastValidPose.px;
+        state.py = _lastValidPose.py;
+        state.pz = _lastValidPose.pz;
+        state.vx = 0; state.vz = 0; state.speed = 0;
+        pendingHistoryReset = true;
+      } else {
+        _lastValidPose.px = state.px;
+        _lastValidPose.py = state.py;
+        _lastValidPose.pz = state.pz;
+      }
+      if (!Number.isFinite(state.yaw)) state.yaw = _lastValidPose.yaw;
+      else _lastValidPose.yaw = state.yaw;
+      if (!Number.isFinite(state.pitch)) state.pitch = _lastValidPose.pitch;
+      else {
+        state.pitch = clamp(state.pitch, -1.22, 1.22);
+        _lastValidPose.pitch = state.pitch;
+      }
+      if (!Number.isFinite(fovDeg) || fovDeg < 10.0 || fovDeg > 110.0) {
+        fovDeg = _lastValidPose.fovDeg || 62.0;
+        pendingHistoryReset = true;
+      } else {
+        _lastValidPose.fovDeg = fovDeg;
+      }
+      if (!Number.isFinite(camX) || !Number.isFinite(camY) || !Number.isFinite(camZ)) {
+        camX = _lastValidPose.camX;
+        camY = _lastValidPose.camY;
+        camZ = _lastValidPose.camZ;
+        pendingHistoryReset = true;
+      }
+      if (!Number.isFinite(lookX) || !Number.isFinite(lookY) || !Number.isFinite(lookZ)) {
+        const sCp = Math.cos(state.pitch), sSp = Math.sin(state.pitch);
+        lookX = camX + Math.sin(state.yaw) * sCp * 4.0;
+        lookY = camY + sSp * 4.0;
+        lookZ = camZ - Math.cos(state.yaw) * sCp * 4.0;
+        pendingHistoryReset = true;
+      }
+      let cfDx = lookX - camX, cfDy = lookY - camY, cfDz = lookZ - camZ;
+      let cfLen = Math.hypot(cfDx, cfDy, cfDz);
+      // Guarantee non-zero look vector AND non-collinearity with world up [0, 1, 0] so viewMat never goes singular!
+      if (!(cfLen > 0.08) || Math.abs(cfDy) > cfLen * 0.992) {
+        const safeP = clamp(state.pitch, -1.22, 1.22);
+        const sCp = Math.cos(safeP), sSp = Math.sin(safeP);
+        lookX = camX + Math.sin(state.yaw) * sCp * 4.0;
+        lookY = camY + sSp * 4.0;
+        lookZ = camZ - Math.cos(state.yaw) * sCp * 4.0;
+        cfDx = lookX - camX; cfDy = lookY - camY; cfDz = lookZ - camZ;
+        cfLen = Math.hypot(cfDx, cfDy, cfDz) || 1.0;
+        pendingHistoryReset = true;
+      }
+      _lastValidPose.camX = camX; _lastValidPose.camY = camY; _lastValidPose.camZ = camZ;
+      _lastValidPose.lookX = lookX; _lastValidPose.lookY = lookY; _lastValidPose.lookZ = lookZ;
+
       state._frameCamPos[0] = camX;
       state._frameCamPos[1] = camY;
       state._frameCamPos[2] = camZ;
@@ -14783,8 +15064,6 @@
       state._frameFovDeg = fovDeg;
       state.lastCamPos[0] = camX; state.lastCamPos[1] = camY; state.lastCamPos[2] = camZ;
       state.lastLookAt[0] = lookX; state.lastLookAt[1] = lookY; state.lastLookAt[2] = lookZ;
-      const cfDx = lookX - camX, cfDy = lookY - camY, cfDz = lookZ - camZ;
-      const cfLen = Math.hypot(cfDx, cfDy, cfDz) || 1.0;
       _camFwdScratch[0] = cfDx / cfLen;
       _camFwdScratch[1] = cfDy / cfLen;
       _camFwdScratch[2] = cfDz / cfLen;
@@ -15344,11 +15623,11 @@
               } else if (ctxTarget.kind === 'black_cat') {
                 txtEl.textContent = '轻抚' + ctxTarget.cat.name;
               } else if (ctxTarget.kind === 'npc') {
-                txtEl.textContent = ctxTarget.npc.prompt;
+                txtEl.textContent = String(ctxTarget.npc.prompt || '').replace(/^\[E\]\s*/, '');
               } else if (ctxTarget.kind === 'quest_anchor') {
-                txtEl.textContent = ctxTarget.anchor.prompt.replace(/^\[E\]\s*/, '');
+                txtEl.textContent = String(ctxTarget.anchor.prompt || '').replace(/^\[E\]\s*/, '');
               } else if (ctxTarget.kind === 'landmark') {
-                txtEl.textContent = ctxTarget.landmark.prompt;
+                txtEl.textContent = String(ctxTarget.landmark.prompt || '').replace(/^\[E\]\s*/, '');
               }
             }
           } else {
@@ -15581,8 +15860,10 @@
           triggerStrideFootsteps(res.moved, state.speed, false);
           if (state.mode === 'firstperson') {
             const fpCam = computeFirstPersonCamera(0.016);
-            state.lastCamPos = [fpCam.camX, fpCam.camY, fpCam.camZ];
-            state.lastLookAt = [fpCam.lookX, fpCam.lookY, fpCam.lookZ];
+            state.lastCamPos[0] = fpCam.camX; state.lastCamPos[1] = fpCam.camY; state.lastCamPos[2] = fpCam.camZ;
+            state.lastLookAt[0] = fpCam.lookX; state.lastLookAt[1] = fpCam.lookY; state.lastLookAt[2] = fpCam.lookZ;
+            state._frameCamPos[0] = fpCam.camX; state._frameCamPos[1] = fpCam.camY; state._frameCamPos[2] = fpCam.camZ;
+            state._frameLookAt[0] = fpCam.lookX; state._frameLookAt[1] = fpCam.lookY; state._frameLookAt[2] = fpCam.lookZ;
           }
           updateCharacterController(0.016);
           if (res.moved < 0.008) {
@@ -15597,8 +15878,10 @@
         state.indoorBlend = state.currentBuilding ? 1.0 : 0.0;
         pendingHistoryReset = true;
         const cam = state.mode === 'firstperson' ? computeFirstPersonCamera(1.0) : computeWalkCamera(1.0);
-        state.lastCamPos = [cam.camX, cam.camY, cam.camZ];
-        state.lastLookAt = [cam.lookX, cam.lookY, cam.lookZ];
+        state.lastCamPos[0] = cam.camX; state.lastCamPos[1] = cam.camY; state.lastCamPos[2] = cam.camZ;
+        state.lastLookAt[0] = cam.lookX; state.lastLookAt[1] = cam.lookY; state.lastLookAt[2] = cam.lookZ;
+        state._frameCamPos[0] = cam.camX; state._frameCamPos[1] = cam.camY; state._frameCamPos[2] = cam.camZ;
+        state._frameLookAt[0] = cam.lookX; state._frameLookAt[1] = cam.lookY; state._frameLookAt[2] = cam.lookZ;
         updateCharacterController(0.016);
         syncAudioEnvironment(0.016, true);
         updateRegionBanner();
@@ -15625,15 +15908,19 @@
           triggerStrideFootsteps(r.moved, r.moved / dt, false);
           if (state.mode === 'firstperson') {
             const fpCam = computeFirstPersonCamera(dt);
-            state.lastCamPos = [fpCam.camX, fpCam.camY, fpCam.camZ];
-            state.lastLookAt = [fpCam.lookX, fpCam.lookY, fpCam.lookZ];
+            state.lastCamPos[0] = fpCam.camX; state.lastCamPos[1] = fpCam.camY; state.lastCamPos[2] = fpCam.camZ;
+            state.lastLookAt[0] = fpCam.lookX; state.lastLookAt[1] = fpCam.lookY; state.lastLookAt[2] = fpCam.lookZ;
+            state._frameCamPos[0] = fpCam.camX; state._frameCamPos[1] = fpCam.camY; state._frameCamPos[2] = fpCam.camZ;
+            state._frameLookAt[0] = fpCam.lookX; state._frameLookAt[1] = fpCam.lookY; state._frameLookAt[2] = fpCam.lookZ;
           }
           updateCharacterController(dt);
         }
         if (state.mode === 'firstperson' || state.mode === 'walk') {
           const cam = state.mode === 'firstperson' ? computeFirstPersonCamera(0.016) : computeWalkCamera(0.016);
-          state.lastCamPos = [cam.camX, cam.camY, cam.camZ];
-          state.lastLookAt = [cam.lookX, cam.lookY, cam.lookZ];
+          state.lastCamPos[0] = cam.camX; state.lastCamPos[1] = cam.camY; state.lastCamPos[2] = cam.camZ;
+          state.lastLookAt[0] = cam.lookX; state.lastLookAt[1] = cam.lookY; state.lastLookAt[2] = cam.lookZ;
+          state._frameCamPos[0] = cam.camX; state._frameCamPos[1] = cam.camY; state._frameCamPos[2] = cam.camZ;
+          state._frameLookAt[0] = cam.lookX; state._frameLookAt[1] = cam.lookY; state._frameLookAt[2] = cam.lookZ;
           updateCharacterController(0.016);
         }
         syncAudioEnvironment(0.016, true);
@@ -16091,11 +16378,14 @@
           state.py = cemeteryPos[1];
           state.yaw = yawTowards(state.px, state.pz, cemeteryPos[0], cemeteryPos[2]);
         }
-        state.lastCamPos = [shot.camX, shot.camY, shot.camZ];
-        state.lastLookAt = [shot.lookX, shot.lookY, shot.lookZ];
+        state.lastCamPos[0] = shot.camX; state.lastCamPos[1] = shot.camY; state.lastCamPos[2] = shot.camZ;
+        state.lastLookAt[0] = shot.lookX; state.lastLookAt[1] = shot.lookY; state.lastLookAt[2] = shot.lookZ;
         state._frameCamPos[0] = shot.camX;
         state._frameCamPos[1] = shot.camY;
         state._frameCamPos[2] = shot.camZ;
+        state._frameLookAt[0] = shot.lookX;
+        state._frameLookAt[1] = shot.lookY;
+        state._frameLookAt[2] = shot.lookZ;
         state._frameFovDeg = shot.fovDeg;
         pendingHistoryReset = true;
         return {
@@ -16887,8 +17177,13 @@
     let uiAccum = 0;
 
     function frame(nowMs) {
-      const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastMs) * 0.001));
-      lastMs = nowMs;
+      const prevDeltaSec = Number.isFinite(nowMs - lastMs) ? (nowMs - lastMs) * 0.001 : 0.016;
+      const dt = Math.min(0.05, Math.max(0.001, prevDeltaSec));
+      lastMs = Number.isFinite(nowMs) ? nowMs : performance.now();
+      if (!Number.isFinite(state.time)) state.time = 0.0;
+      if (!Number.isFinite(state.fpsSmooth)) state.fpsSmooth = 60.0;
+      if (!Number.isFinite(state.walkPhase)) state.walkPhase = 0.0;
+      if (!Number.isFinite(state.speed)) state.speed = 0.0;
       state.time += dt;
       state.fpsSmooth = state.fpsSmooth * 0.92 + (1.0 / dt) * 0.08;
       state.roseBurst = Math.max(0.0, state.roseBurst - dt * 0.28);
@@ -16916,8 +17211,8 @@
           collisionWorld, bldgIndex, WATER_Y, playerRadius, playerHeight
         );
         const actualMoved = Math.hypot(state.px - prevX, state.pz - prevZ);
-        state.speed = actualMoved / dt;
-        state.walkPhase += state.speed * dt * 1.45;
+        state.speed = dt > 1e-6 ? (actualMoved / dt) : 0.0;
+        if (Number.isFinite(actualMoved)) state.walkPhase += actualMoved * 1.45;
         triggerPreviewFootsteps(actualMoved, state.speed, !!keys['shift']);
       } else {
         state.speed = 0;

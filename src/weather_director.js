@@ -17,7 +17,8 @@
   const TIME_OF_DAY_ORDER = ['day', 'dusk', 'night'];
 
   function normalizeVec3(x, y, z) {
-    const len = Math.hypot(x, y, z) || 1.0;
+    const len = Math.hypot(x, y, z);
+    if (!(len > 1e-6) || !Number.isFinite(len)) return [0.0, 1.0, 0.0];
     return [x / len, y / len, z / len];
   }
 
@@ -313,11 +314,15 @@
   const THUNDER_QUEUE_CAP = 8;
 
   function clamp(v, lo, hi) {
+    if (!Number.isFinite(v)) return lo;
     return v < lo ? lo : v > hi ? hi : v;
   }
 
   function lerp(a, b, t) {
-    return a + (b - a) * t;
+    const sa = Number.isFinite(a) ? a : 0.0;
+    const sb = Number.isFinite(b) ? b : sa;
+    const st = Number.isFinite(t) ? t : 0.0;
+    return sa + (sb - sa) * st;
   }
 
   function smoothstep01(t) {
@@ -382,7 +387,7 @@
   // Physical 3-stroke lightning envelope: stepped-leader pre-flash + blinding main return stroke + re-strike & Mie cloud afterglow (~0.58s total), output in [0, 1.95]
   const LIGHTNING_ENVELOPE_DURATION = 0.58;
   function evalLightningEnvelope(age, peak) {
-    if (age < 0.0 || age >= LIGHTNING_ENVELOPE_DURATION) return 0.0;
+    if (!Number.isFinite(age) || !Number.isFinite(peak) || age < 0.0 || age >= LIGHTNING_ENVELOPE_DURATION) return 0.0;
     let val = 0.0;
     if (age < 0.018) {
       // Stepped-leader ionization shimmer
@@ -1020,10 +1025,16 @@
         const cdx = todOutParams.celestialDir[0];
         const cdy = todOutParams.celestialDir[1];
         const cdz = todOutParams.celestialDir[2];
-        const cdLen = Math.hypot(cdx, cdy, cdz) || 1.0;
-        todOutParams.celestialDir[0] = cdx / cdLen;
-        todOutParams.celestialDir[1] = cdy / cdLen;
-        todOutParams.celestialDir[2] = cdz / cdLen;
+        const cdLen = Math.hypot(cdx, cdy, cdz);
+        if (cdLen > 1e-6 && Number.isFinite(cdLen)) {
+          todOutParams.celestialDir[0] = cdx / cdLen;
+          todOutParams.celestialDir[1] = cdy / cdLen;
+          todOutParams.celestialDir[2] = cdz / cdLen;
+        } else {
+          todOutParams.celestialDir[0] = 0.0;
+          todOutParams.celestialDir[1] = 1.0;
+          todOutParams.celestialDir[2] = 0.0;
+        }
 
         for (let i = 0; i < TOD_SCALAR_KEYS.length; i++) {
           const k = TOD_SCALAR_KEYS[i];

@@ -93,18 +93,19 @@
   ];
 
   function clamp(v, lo, hi) {
+    if (!Number.isFinite(v)) return lo;
     return v < lo ? lo : v > hi ? hi : v;
   }
 
   function lerp(a, b, t) {
+    if (!Number.isFinite(a)) return Number.isFinite(b) ? b : 0.0;
+    if (!Number.isFinite(b) || !Number.isFinite(t)) return a;
     return a + (b - a) * t;
   }
 
   function wrapAngle(a) {
-    let r = a;
-    while (r > Math.PI) r -= TWO_PI;
-    while (r < -Math.PI) r += TWO_PI;
-    return r;
+    if (!Number.isFinite(a)) return 0.0;
+    return Math.atan2(Math.sin(a), Math.cos(a));
   }
 
   function landmarkIconKind(id) {

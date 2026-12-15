@@ -196,6 +196,38 @@
         ao[i] = Math.min(1.0, Math.max(0.06, curved + 0.025 * Math.max(0.0, outN[o + 1]) * a));
       }
     }
+    // Safari / Apple Metal WebGL2 NaN guard: prevent anti-parallel vertex normals on a single triangle
+    // from interpolating vWorldNorm through (0,0,0) -> normalize(0) = NaN in fragment shader.
+    for (let pass = 0; pass < 4; pass++) {
+      for (let t = 0; t < nI; t += 3) {
+        const p0 = idx[t] * 3, p1 = idx[t + 1] * 3, p2 = idx[t + 2] * 3;
+        const d01 = outN[p0] * outN[p1] + outN[p0 + 1] * outN[p1 + 1] + outN[p0 + 2] * outN[p1 + 2];
+        const d12 = outN[p1] * outN[p2] + outN[p1 + 1] * outN[p2 + 1] + outN[p1 + 2] * outN[p2 + 2];
+        const d20 = outN[p2] * outN[p0] + outN[p2 + 1] * outN[p0 + 1] + outN[p2 + 2] * outN[p0 + 2];
+        if (d01 >= -0.48 && d12 >= -0.48 && d20 >= -0.48) continue;
+        const e1x = pos[p1] - pos[p0], e1y = pos[p1 + 1] - pos[p0 + 1], e1z = pos[p1 + 2] - pos[p0 + 2];
+        const e2x = pos[p2] - pos[p0], e2y = pos[p2 + 1] - pos[p0 + 1], e2z = pos[p2 + 2] - pos[p0 + 2];
+        let fnx = e1y * e2z - e1z * e2y;
+        let fny = e1z * e2x - e1x * e2z;
+        let fnz = e1x * e2y - e1y * e2x;
+        const fl = Math.hypot(fnx, fny, fnz);
+        if (fl < 1e-11) continue;
+        fnx /= fl; fny /= fl; fnz /= fl;
+        const snx = outN[p0] + outN[p1] + outN[p2];
+        const sny = outN[p0 + 1] + outN[p1 + 1] + outN[p2 + 1];
+        const snz = outN[p0 + 2] + outN[p1 + 2] + outN[p2 + 2];
+        if (fnx * snx + fny * sny + fnz * snz < 0) {
+          fnx = -fnx; fny = -fny; fnz = -fnz;
+        }
+        for (const pv of [p0, p1, p2]) {
+          const nx = outN[pv] * 0.45 + fnx * 0.55;
+          const ny = outN[pv + 1] * 0.45 + fny * 0.55;
+          const nz = outN[pv + 2] * 0.45 + fnz * 0.55;
+          const nl = Math.hypot(nx, ny, nz) || 1.0;
+          outN[pv] = nx / nl; outN[pv + 1] = ny / nl; outN[pv + 2] = nz / nl;
+        }
+      }
+    }
     return outN;
   }
 

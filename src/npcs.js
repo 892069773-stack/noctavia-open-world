@@ -366,6 +366,46 @@
           Tm[ia3] = tx / tl; Tm[ia3 + 1] = ty / tl; Tm[ia3 + 2] = tz / tl;
         }
       });
+      // Safari / Apple Metal WebGL2 NaN guard: ensure no single triangle has anti-parallel vertex normals
+      // (dot < -0.50) that could interpolate vWorldNorm through (0,0,0) -> normalize(0) = NaN in PBR_FS.
+      const Im = this.I;
+      for (let pass = 0; pass < 4; pass++) {
+        for (let k = 0; k + 2 < Im.length; k += 3) {
+          const p0 = Im[k] * 3, p1 = Im[k + 1] * 3, p2 = Im[k + 2] * 3;
+          const d01 = Nm[p0] * Nm[p1] + Nm[p0 + 1] * Nm[p1 + 1] + Nm[p0 + 2] * Nm[p1 + 2];
+          const d12 = Nm[p1] * Nm[p2] + Nm[p1 + 1] * Nm[p2 + 1] + Nm[p1 + 2] * Nm[p2 + 2];
+          const d20 = Nm[p2] * Nm[p0] + Nm[p2 + 1] * Nm[p0 + 1] + Nm[p2 + 2] * Nm[p0 + 2];
+          if (d01 >= -0.48 && d12 >= -0.48 && d20 >= -0.48) continue;
+          const e1x = P[p1] - P[p0], e1y = P[p1 + 1] - P[p0 + 1], e1z = P[p1 + 2] - P[p0 + 2];
+          const e2x = P[p2] - P[p0], e2y = P[p2 + 1] - P[p0 + 1], e2z = P[p2 + 2] - P[p0 + 2];
+          let fnx = e1y * e2z - e1z * e2y;
+          let fny = e1z * e2x - e1x * e2z;
+          let fnz = e1x * e2y - e1y * e2x;
+          const fl = Math.hypot(fnx, fny, fnz);
+          if (fl < 1e-11) continue;
+          fnx /= fl; fny /= fl; fnz /= fl;
+          const snx = Nm[p0] + Nm[p1] + Nm[p2], sny = Nm[p0 + 1] + Nm[p1 + 1] + Nm[p2 + 1], snz = Nm[p0 + 2] + Nm[p1 + 2] + Nm[p2 + 2];
+          if (fnx * snx + fny * sny + fnz * snz < 0) { fnx = -fnx; fny = -fny; fnz = -fnz; }
+          for (const pv of [p0, p1, p2]) {
+            let nx = Nm[pv] * 0.50 + fnx * 0.50;
+            let ny = Nm[pv + 1] * 0.50 + fny * 0.50;
+            let nz = Nm[pv + 2] * 0.50 + fnz * 0.50;
+            const nl = Math.hypot(nx, ny, nz) || 1.0;
+            nx /= nl; ny /= nl; nz /= nl;
+            Nm[pv] = nx; Nm[pv + 1] = ny; Nm[pv + 2] = nz;
+            let tx = Tm[pv], ty = Tm[pv + 1], tz = Tm[pv + 2];
+            const ndt = tx * nx + ty * ny + tz * nz;
+            tx -= nx * ndt; ty -= ny * ndt; tz -= nz * ndt;
+            let tl = Math.hypot(tx, ty, tz);
+            if (tl < 1e-5) {
+              if (Math.abs(ny) < 0.9) { tx = nz; ty = 0; tz = -nx; }
+              else { tx = 1; ty = 0; tz = 0; }
+              tl = Math.hypot(tx, ty, tz) || 1.0;
+            }
+            Tm[pv] = tx / tl; Tm[pv + 1] = ty / tl; Tm[pv + 2] = tz / tl;
+          }
+        }
+      }
     }
 
     const IdxCtor = this.n < 65536 ? Uint16Array : Uint32Array;
@@ -480,6 +520,56 @@
           texV,
           mat, ao, em, w
         );
+      }
+    }
+
+    // Unify collapsed pole rings (dome caps, shako/hat crowns, button/finial poles where r -> 0)
+    // so pole cap triangles carry a clean axial normal instead of opposite radial normals.
+    if (!wrapV && vs.length >= 2 && nc >= 3) {
+      for (const jPole of [0, vs.length - 1]) {
+        const rowStart = base + jPole * nc;
+        let cxP = 0, cyP = 0, czP = 0;
+        for (let i = 0; i < nc; i++) {
+          const p3 = (rowStart + i) * 3;
+          cxP += mb.P[p3]; cyP += mb.P[p3 + 1]; czP += mb.P[p3 + 2];
+        }
+        cxP /= nc; cyP /= nc; czP /= nc;
+        let maxR2 = 0;
+        for (let i = 0; i < nc; i++) {
+          const p3 = (rowStart + i) * 3;
+          const dx = mb.P[p3] - cxP, dy = mb.P[p3 + 1] - cyP, dz = mb.P[p3 + 2] - czP;
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 > maxR2) maxR2 = d2;
+        }
+        if (maxR2 < 2.25e-6) {
+          let snx = 0, sny = 0, snz = 0;
+          for (let i = 0; i < nc; i++) {
+            const p3 = (rowStart + i) * 3;
+            snx += mb.N[p3]; sny += mb.N[p3 + 1]; snz += mb.N[p3 + 2];
+          }
+          let sl = Math.hypot(snx, sny, snz);
+          if (sl < 1e-4) {
+            const jAdj = jPole === 0 ? 1 : (vs.length - 2);
+            const adjStart = base + jAdj * nc;
+            let ax = 0, ay = 0, az = 0;
+            for (let i = 0; i < nc; i++) {
+              const p3 = (adjStart + i) * 3;
+              ax += mb.P[p3]; ay += mb.P[p3 + 1]; az += mb.P[p3 + 2];
+            }
+            snx = cxP - ax / nc; sny = cyP - ay / nc; snz = czP - az / nc;
+            sl = Math.hypot(snx, sny, snz);
+          }
+          if (sl > 1e-6) { snx /= sl; sny /= sl; snz /= sl; }
+          else { snx = 0; sny = 1; snz = 0; }
+          let tx = Math.abs(sny) < 0.9 ? snz : 1, ty = 0, tz = Math.abs(sny) < 0.9 ? -snx : 0;
+          const tl = Math.hypot(tx, ty, tz) || 1;
+          tx /= tl; ty /= tl; tz /= tl;
+          for (let i = 0; i < nc; i++) {
+            const p3 = (rowStart + i) * 3;
+            mb.N[p3] = snx; mb.N[p3 + 1] = sny; mb.N[p3 + 2] = snz;
+            mb.T[p3] = tx; mb.T[p3 + 1] = ty; mb.T[p3 + 2] = tz;
+          }
+        }
       }
     }
 
@@ -5767,7 +5857,9 @@
           headAnchorY: n.y + n.beaconOffsetY,
           interactPrompt: '[E] 与' + n.name + '交谈',
           walkTo(tx, tz) {
-            n.customTarget = [Number(tx), Number(tz)];
+            const nx = Number(tx), nz = Number(tz);
+            if (!Number.isFinite(nx) || !Number.isFinite(nz)) return false;
+            n.customTarget = [nx, nz];
             return true;
           }
         };
@@ -5972,8 +6064,8 @@
     }
 
     function update(dt, time, playerPos, camPos, wind, questState, rainDensity, fovDeg) {
-      const safeDt = clamp(dt || 0.016, 0.001, 0.1);
-      const t = time || 0.0;
+      const safeDt = clamp(Number.isFinite(dt) ? dt : 0.016, 0.001, 0.1);
+      const t = Number.isFinite(time) ? time : 0.0;
       const effFov = (typeof fovDeg === 'number' && Number.isFinite(fovDeg)) ? fovDeg : 60.0;
       const fovScale = clamp(60.0 / Math.max(12.0, effFov), 1.0, 5.0);
       const skinCullDist = CULL_FAR_DIST * fovScale;
@@ -5983,28 +6075,38 @@
       let px = 0, py = 0, pz = 0;
       if (playerPos) {
         if (Array.isArray(playerPos) || ArrayBuffer.isView(playerPos)) {
-          px = playerPos[0] || 0; py = playerPos[1] || 0; pz = playerPos[2] || 0;
+          px = Number.isFinite(playerPos[0]) ? playerPos[0] : 0;
+          py = Number.isFinite(playerPos[1]) ? playerPos[1] : 0;
+          pz = Number.isFinite(playerPos[2]) ? playerPos[2] : 0;
         } else {
-          px = playerPos.x || 0; py = playerPos.y || 0; pz = playerPos.z || 0;
+          px = Number.isFinite(playerPos.x) ? playerPos.x : 0;
+          py = Number.isFinite(playerPos.y) ? playerPos.y : 0;
+          pz = Number.isFinite(playerPos.z) ? playerPos.z : 0;
         }
       }
 
       let cx = px, cy = py + 1.68, cz = pz;
       if (camPos) {
         if (Array.isArray(camPos) || ArrayBuffer.isView(camPos)) {
-          cx = camPos[0] || 0; cy = camPos[1] || 0; cz = camPos[2] || 0;
+          cx = Number.isFinite(camPos[0]) ? camPos[0] : px;
+          cy = Number.isFinite(camPos[1]) ? camPos[1] : (py + 1.68);
+          cz = Number.isFinite(camPos[2]) ? camPos[2] : pz;
         } else {
-          cx = camPos.x || 0; cy = camPos.y || 0; cz = camPos.z || 0;
+          cx = Number.isFinite(camPos.x) ? camPos.x : px;
+          cy = Number.isFinite(camPos.y) ? camPos.y : (py + 1.68);
+          cz = Number.isFinite(camPos.z) ? camPos.z : pz;
         }
       }
 
       let wx = 0, wz = 0;
       if (wind) {
         if (Array.isArray(wind) || ArrayBuffer.isView(wind)) {
-          wx = wind[0] || 0; wz = wind[1] || 0;
+          wx = Number.isFinite(wind[0]) ? wind[0] : 0;
+          wz = Number.isFinite(wind[1]) ? wind[1] : 0;
         } else if (typeof wind === 'object') {
-          wx = wind.x || 0; wz = wind.z || 0;
-        } else if (typeof wind === 'number') {
+          wx = Number.isFinite(wind.x) ? wind.x : 0;
+          wz = Number.isFinite(wind.z) ? wind.z : 0;
+        } else if (typeof wind === 'number' && Number.isFinite(wind)) {
           wx = wind;
         }
       }
@@ -6331,17 +6433,22 @@
         const i0 = I[k];
         let i1 = I[k + 1], i2 = I[k + 2];
         const p0 = i0 * 3, p1 = i1 * 3, p2 = i2 * 3;
+        if (!Number.isFinite(skP[p0] + skP[p0 + 1] + skP[p0 + 2] + skP[p1] + skP[p1 + 1] + skP[p1 + 2] + skP[p2] + skP[p2 + 1] + skP[p2 + 2] + skN[p0] + skN[p1] + skN[p2])) {
+          continue;
+        }
         const e1x = skP[p1] - skP[p0], e1y = skP[p1 + 1] - skP[p0 + 1], e1z = skP[p1 + 2] - skP[p0 + 2];
         const e2x = skP[p2] - skP[p0], e2y = skP[p2 + 1] - skP[p0 + 1], e2z = skP[p2 + 2] - skP[p0 + 2];
-        const gx = e1y * e2z - e1z * e2y;
-        const gy = e1z * e2x - e1x * e2z;
-        const gz = e1x * e2y - e1y * e2x;
+        let gx = e1y * e2z - e1z * e2y;
+        let gy = e1z * e2x - e1x * e2z;
+        let gz = e1x * e2y - e1y * e2x;
         const nxSum = skN[p0] + skN[p1] + skN[p2];
         const nySum = skN[p0 + 1] + skN[p1 + 1] + skN[p2 + 1];
         const nzSum = skN[p0 + 2] + skN[p1 + 2] + skN[p2 + 2];
         if (gx * nxSum + gy * nySum + gz * nzSum < 0.0) {
           const tmp = i1; i1 = i2; i2 = tmp;
+          gx = -gx; gy = -gy; gz = -gz;
         }
+        const triStart = o;
         const tri0 = i0, tri1 = i1, tri2 = i2;
         for (let tv = 0; tv < 3; tv++) {
           const vi = tv === 0 ? tri0 : (tv === 1 ? tri1 : tri2);
@@ -6356,6 +6463,34 @@
           outF32[o + 14] = A[a8 + 4]; outF32[o + 15] = A[a8 + 5]; outF32[o + 16] = A[a8 + 6];
           outF32[o + 17] = A[a8 + 7];
           o += STRIDE;
+        }
+        const c1 = triStart + 18, c2 = triStart + 36;
+        const d01 = outF32[triStart + 3] * outF32[c1 + 3] + outF32[triStart + 4] * outF32[c1 + 4] + outF32[triStart + 5] * outF32[c1 + 5];
+        const d12 = outF32[c1 + 3] * outF32[c2 + 3] + outF32[c1 + 4] * outF32[c2 + 4] + outF32[c1 + 5] * outF32[c2 + 5];
+        const d20 = outF32[c2 + 3] * outF32[triStart + 3] + outF32[c2 + 4] * outF32[triStart + 4] + outF32[c2 + 5] * outF32[triStart + 5];
+        if (d01 < -0.50 || d12 < -0.50 || d20 < -0.50) {
+          const gl = Math.sqrt(gx * gx + gy * gy + gz * gz);
+          const fnx = gl > 1e-11 ? gx / gl : 0;
+          const fny = gl > 1e-11 ? gy / gl : 1;
+          const fnz = gl > 1e-11 ? gz / gl : 0;
+          for (let vi = triStart; vi <= c2; vi += 18) {
+            let vnx = outF32[vi + 3] * 0.50 + fnx * 0.50;
+            let vny = outF32[vi + 4] * 0.50 + fny * 0.50;
+            let vnz = outF32[vi + 5] * 0.50 + fnz * 0.50;
+            const vnl = Math.sqrt(vnx * vnx + vny * vny + vnz * vnz) || 1;
+            vnx /= vnl; vny /= vnl; vnz /= vnl;
+            outF32[vi + 3] = vnx; outF32[vi + 4] = vny; outF32[vi + 5] = vnz;
+            let vtx = outF32[vi + 6], vty = outF32[vi + 7], vtz = outF32[vi + 8];
+            const dtn = vtx * vnx + vty * vny + vtz * vnz;
+            vtx -= vnx * dtn; vty -= vny * dtn; vtz -= vnz * dtn;
+            let vtl = Math.sqrt(vtx * vtx + vty * vty + vtz * vtz);
+            if (vtl < 1e-5) {
+              if (Math.abs(vny) < 0.9) { vtx = vnz; vty = 0; vtz = -vnx; }
+              else { vtx = 1; vty = 0; vtz = 0; }
+              vtl = Math.sqrt(vtx * vtx + vty * vty + vtz * vtz) || 1;
+            }
+            outF32[vi + 6] = vtx / vtl; outF32[vi + 7] = vty / vtl; outF32[vi + 8] = vtz / vtl;
+          }
         }
       }
       return o;
@@ -6376,9 +6511,13 @@
       let cx = 0, cy = 0, cz = 0;
       if (camPos) {
         if (Array.isArray(camPos) || ArrayBuffer.isView(camPos)) {
-          cx = camPos[0] || 0; cy = camPos[1] || 0; cz = camPos[2] || 0;
+          cx = Number.isFinite(camPos[0]) ? camPos[0] : 0;
+          cy = Number.isFinite(camPos[1]) ? camPos[1] : 0;
+          cz = Number.isFinite(camPos[2]) ? camPos[2] : 0;
         } else {
-          cx = camPos.x || 0; cy = camPos.y || 0; cz = camPos.z || 0;
+          cx = Number.isFinite(camPos.x) ? camPos.x : 0;
+          cy = Number.isFinite(camPos.y) ? camPos.y : 0;
+          cz = Number.isFinite(camPos.z) ? camPos.z : 0;
         }
       }
 
