@@ -1,0 +1,9 @@
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.env
+.env.*
+*.log
+npm-debug.log*
+node_modules/

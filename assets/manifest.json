@@ -1,0 +1,1702 @@
+{
+  "version": 1,
+  "appMode": "full",
+  "totalFiles": 152,
+  "totalBytes": 15388738,
+  "scripts": [
+    "./src/pbr_textures.js",
+    "./src/prop_assets.js",
+    "./src/world_geometry.js",
+    "./src/interiors.js",
+    "./src/human_assets.js",
+    "./src/character.js",
+    "./src/render_engine.js",
+    "./src/weather_director.js",
+    "./src/npcs.js",
+    "./src/killer_assets.js",
+    "./src/killer_ai.js",
+    "./src/world_interactions.js",
+    "./src/quest_story.js",
+    "./src/map_nav.js",
+    "./src/game_app.js"
+  ],
+  "files": [
+    {
+      "id": "audio_nocturne_soul",
+      "path": "./assets/audio/nocturne_soul.m4a",
+      "mime": "audio/mp4",
+      "bytes": 2875368,
+      "rawBase64": true
+    },
+    {
+      "id": "textures_pbr_layer_00_albedo",
+      "path": "./assets/textures/pbr_layer_00_albedo.jpg",
+      "mime": "image/jpeg",
+      "bytes": 223923,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_00_normal",
+      "path": "./assets/textures/pbr_layer_00_normal.jpg",
+      "mime": "image/jpeg",
+      "bytes": 270759,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_00_ormh",
+      "path": "./assets/textures/pbr_layer_00_ormh.jpg",
+      "mime": "image/jpeg",
+      "bytes": 219003,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_01_albedo",
+      "path": "./assets/textures/pbr_layer_01_albedo.jpg",
+      "mime": "image/jpeg",
+      "bytes": 291100,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_01_normal",
+      "path": "./assets/textures/pbr_layer_01_normal.jpg",
+      "mime": "image/jpeg",
+      "bytes": 504501,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_01_ormh",
+      "path": "./assets/textures/pbr_layer_01_ormh.jpg",
+      "mime": "image/jpeg",
+      "bytes": 162956,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_02_albedo",
+      "path": "./assets/textures/pbr_layer_02_albedo.jpg",
+      "mime": "image/jpeg",
+      "bytes": 211679,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_02_normal",
+      "path": "./assets/textures/pbr_layer_02_normal.jpg",
+      "mime": "image/jpeg",
+      "bytes": 351949,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_02_ormh",
+      "path": "./assets/textures/pbr_layer_02_ormh.jpg",
+      "mime": "image/jpeg",
+      "bytes": 150838,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_04_albedo",
+      "path": "./assets/textures/pbr_layer_04_albedo.jpg",
+      "mime": "image/jpeg",
+      "bytes": 147964,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_04_normal",
+      "path": "./assets/textures/pbr_layer_04_normal.jpg",
+      "mime": "image/jpeg",
+      "bytes": 138602,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_04_ormh",
+      "path": "./assets/textures/pbr_layer_04_ormh.jpg",
+      "mime": "image/jpeg",
+      "bytes": 131345,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_06_albedo",
+      "path": "./assets/textures/pbr_layer_06_albedo.jpg",
+      "mime": "image/jpeg",
+      "bytes": 122640,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_06_normal",
+      "path": "./assets/textures/pbr_layer_06_normal.jpg",
+      "mime": "image/jpeg",
+      "bytes": 165814,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_06_ormh",
+      "path": "./assets/textures/pbr_layer_06_ormh.jpg",
+      "mime": "image/jpeg",
+      "bytes": 90184,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_07_albedo",
+      "path": "./assets/textures/pbr_layer_07_albedo.jpg",
+      "mime": "image/jpeg",
+      "bytes": 52904,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_07_normal",
+      "path": "./assets/textures/pbr_layer_07_normal.jpg",
+      "mime": "image/jpeg",
+      "bytes": 55121,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_07_ormh",
+      "path": "./assets/textures/pbr_layer_07_ormh.jpg",
+      "mime": "image/jpeg",
+      "bytes": 93598,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_08_albedo",
+      "path": "./assets/textures/pbr_layer_08_albedo.jpg",
+      "mime": "image/jpeg",
+      "bytes": 202099,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_08_normal",
+      "path": "./assets/textures/pbr_layer_08_normal.jpg",
+      "mime": "image/jpeg",
+      "bytes": 47989,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_08_ormh",
+      "path": "./assets/textures/pbr_layer_08_ormh.jpg",
+      "mime": "image/jpeg",
+      "bytes": 103336,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_09_albedo",
+      "path": "./assets/textures/pbr_layer_09_albedo.jpg",
+      "mime": "image/jpeg",
+      "bytes": 211930,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_09_normal",
+      "path": "./assets/textures/pbr_layer_09_normal.jpg",
+      "mime": "image/jpeg",
+      "bytes": 447479,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_09_ormh",
+      "path": "./assets/textures/pbr_layer_09_ormh.jpg",
+      "mime": "image/jpeg",
+      "bytes": 168894,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_10_albedo",
+      "path": "./assets/textures/pbr_layer_10_albedo.jpg",
+      "mime": "image/jpeg",
+      "bytes": 23172,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_10_normal",
+      "path": "./assets/textures/pbr_layer_10_normal.jpg",
+      "mime": "image/jpeg",
+      "bytes": 47838,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_10_ormh",
+      "path": "./assets/textures/pbr_layer_10_ormh.jpg",
+      "mime": "image/jpeg",
+      "bytes": 87939,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_12_albedo",
+      "path": "./assets/textures/pbr_layer_12_albedo.jpg",
+      "mime": "image/jpeg",
+      "bytes": 155034,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_12_normal",
+      "path": "./assets/textures/pbr_layer_12_normal.jpg",
+      "mime": "image/jpeg",
+      "bytes": 30351,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_12_ormh",
+      "path": "./assets/textures/pbr_layer_12_ormh.jpg",
+      "mime": "image/jpeg",
+      "bytes": 53449,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_14_albedo",
+      "path": "./assets/textures/pbr_layer_14_albedo.jpg",
+      "mime": "image/jpeg",
+      "bytes": 160529,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_14_normal",
+      "path": "./assets/textures/pbr_layer_14_normal.jpg",
+      "mime": "image/jpeg",
+      "bytes": 163923,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_14_ormh",
+      "path": "./assets/textures/pbr_layer_14_ormh.jpg",
+      "mime": "image/jpeg",
+      "bytes": 166509,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_15_albedo",
+      "path": "./assets/textures/pbr_layer_15_albedo.jpg",
+      "mime": "image/jpeg",
+      "bytes": 128578,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_15_normal",
+      "path": "./assets/textures/pbr_layer_15_normal.jpg",
+      "mime": "image/jpeg",
+      "bytes": 105212,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_15_ormh",
+      "path": "./assets/textures/pbr_layer_15_ormh.jpg",
+      "mime": "image/jpeg",
+      "bytes": 101993,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_16_albedo",
+      "path": "./assets/textures/pbr_layer_16_albedo.jpg",
+      "mime": "image/jpeg",
+      "bytes": 222681,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_16_normal",
+      "path": "./assets/textures/pbr_layer_16_normal.jpg",
+      "mime": "image/jpeg",
+      "bytes": 523615,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_16_ormh",
+      "path": "./assets/textures/pbr_layer_16_ormh.jpg",
+      "mime": "image/jpeg",
+      "bytes": 188903,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_17_albedo",
+      "path": "./assets/textures/pbr_layer_17_albedo.jpg",
+      "mime": "image/jpeg",
+      "bytes": 66838,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_17_normal",
+      "path": "./assets/textures/pbr_layer_17_normal.jpg",
+      "mime": "image/jpeg",
+      "bytes": 236486,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_17_ormh",
+      "path": "./assets/textures/pbr_layer_17_ormh.jpg",
+      "mime": "image/jpeg",
+      "bytes": 126012,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_18_albedo",
+      "path": "./assets/textures/pbr_layer_18_albedo.jpg",
+      "mime": "image/jpeg",
+      "bytes": 122454,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_18_normal",
+      "path": "./assets/textures/pbr_layer_18_normal.jpg",
+      "mime": "image/jpeg",
+      "bytes": 215512,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_18_ormh",
+      "path": "./assets/textures/pbr_layer_18_ormh.jpg",
+      "mime": "image/jpeg",
+      "bytes": 105642,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_19_albedo",
+      "path": "./assets/textures/pbr_layer_19_albedo.jpg",
+      "mime": "image/jpeg",
+      "bytes": 215511,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_19_normal",
+      "path": "./assets/textures/pbr_layer_19_normal.jpg",
+      "mime": "image/jpeg",
+      "bytes": 382736,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_19_ormh",
+      "path": "./assets/textures/pbr_layer_19_ormh.jpg",
+      "mime": "image/jpeg",
+      "bytes": 115127,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_20_albedo",
+      "path": "./assets/textures/pbr_layer_20_albedo.jpg",
+      "mime": "image/jpeg",
+      "bytes": 60433,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_20_normal",
+      "path": "./assets/textures/pbr_layer_20_normal.jpg",
+      "mime": "image/jpeg",
+      "bytes": 34546,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_20_ormh",
+      "path": "./assets/textures/pbr_layer_20_ormh.jpg",
+      "mime": "image/jpeg",
+      "bytes": 174097,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_24_albedo",
+      "path": "./assets/textures/pbr_layer_24_albedo.jpg",
+      "mime": "image/jpeg",
+      "bytes": 28697,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_24_normal",
+      "path": "./assets/textures/pbr_layer_24_normal.jpg",
+      "mime": "image/jpeg",
+      "bytes": 24695,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_24_ormh",
+      "path": "./assets/textures/pbr_layer_24_ormh.jpg",
+      "mime": "image/jpeg",
+      "bytes": 65595,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_25_albedo",
+      "path": "./assets/textures/pbr_layer_25_albedo.jpg",
+      "mime": "image/jpeg",
+      "bytes": 59146,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_25_normal",
+      "path": "./assets/textures/pbr_layer_25_normal.jpg",
+      "mime": "image/jpeg",
+      "bytes": 61213,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_25_ormh",
+      "path": "./assets/textures/pbr_layer_25_ormh.jpg",
+      "mime": "image/jpeg",
+      "bytes": 40631,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_26_albedo",
+      "path": "./assets/textures/pbr_layer_26_albedo.jpg",
+      "mime": "image/jpeg",
+      "bytes": 34908,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_26_normal",
+      "path": "./assets/textures/pbr_layer_26_normal.jpg",
+      "mime": "image/jpeg",
+      "bytes": 17292,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_26_ormh",
+      "path": "./assets/textures/pbr_layer_26_ormh.jpg",
+      "mime": "image/jpeg",
+      "bytes": 93884,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_27_albedo",
+      "path": "./assets/textures/pbr_layer_27_albedo.jpg",
+      "mime": "image/jpeg",
+      "bytes": 86895,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_27_normal",
+      "path": "./assets/textures/pbr_layer_27_normal.jpg",
+      "mime": "image/jpeg",
+      "bytes": 3541,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_27_ormh",
+      "path": "./assets/textures/pbr_layer_27_ormh.jpg",
+      "mime": "image/jpeg",
+      "bytes": 8416,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_28_albedo",
+      "path": "./assets/textures/pbr_layer_28_albedo.jpg",
+      "mime": "image/jpeg",
+      "bytes": 66859,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_28_normal",
+      "path": "./assets/textures/pbr_layer_28_normal.jpg",
+      "mime": "image/jpeg",
+      "bytes": 81381,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_28_ormh",
+      "path": "./assets/textures/pbr_layer_28_ormh.jpg",
+      "mime": "image/jpeg",
+      "bytes": 50954,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_29_albedo",
+      "path": "./assets/textures/pbr_layer_29_albedo.jpg",
+      "mime": "image/jpeg",
+      "bytes": 50209,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_29_normal",
+      "path": "./assets/textures/pbr_layer_29_normal.jpg",
+      "mime": "image/jpeg",
+      "bytes": 145835,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_29_ormh",
+      "path": "./assets/textures/pbr_layer_29_ormh.jpg",
+      "mime": "image/jpeg",
+      "bytes": 49742,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_30_albedo",
+      "path": "./assets/textures/pbr_layer_30_albedo.jpg",
+      "mime": "image/jpeg",
+      "bytes": 37686,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_30_normal",
+      "path": "./assets/textures/pbr_layer_30_normal.jpg",
+      "mime": "image/jpeg",
+      "bytes": 29381,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_pbr_layer_30_ormh",
+      "path": "./assets/textures/pbr_layer_30_ormh.jpg",
+      "mime": "image/jpeg",
+      "bytes": 47901,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_char_atlas_albedo",
+      "path": "./assets/textures/char_atlas_albedo.jpg",
+      "mime": "image/jpeg",
+      "bytes": 326500,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_char_atlas_normal",
+      "path": "./assets/textures/char_atlas_normal.jpg",
+      "mime": "image/jpeg",
+      "bytes": 446858,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_char_atlas_ormh",
+      "path": "./assets/textures/char_atlas_ormh.jpg",
+      "mime": "image/jpeg",
+      "bytes": 306252,
+      "rawBase64": false
+    },
+    {
+      "id": "textures_char_atlas_alpha",
+      "path": "./assets/textures/char_atlas_alpha.jpg",
+      "mime": "image/jpeg",
+      "bytes": 185366,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_rain_outdoor",
+      "path": "./assets/sfx/rain_outdoor.m4a",
+      "mime": "audio/mp4",
+      "bytes": 67339,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_rain_indoor",
+      "path": "./assets/sfx/rain_indoor.m4a",
+      "mime": "audio/mp4",
+      "bytes": 67292,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_thunder_0",
+      "path": "./assets/sfx/thunder_0.m4a",
+      "mime": "audio/mp4",
+      "bytes": 33207,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_thunder_1",
+      "path": "./assets/sfx/thunder_1.m4a",
+      "mime": "audio/mp4",
+      "bytes": 35041,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_thunder_2",
+      "path": "./assets/sfx/thunder_2.m4a",
+      "mime": "audio/mp4",
+      "bytes": 31995,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_wet_cobble_0",
+      "path": "./assets/sfx/footsteps_wet_cobble_0.wav",
+      "mime": "audio/wav",
+      "bytes": 11952,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_wet_cobble_1",
+      "path": "./assets/sfx/footsteps_wet_cobble_1.wav",
+      "mime": "audio/wav",
+      "bytes": 12834,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_wet_cobble_2",
+      "path": "./assets/sfx/footsteps_wet_cobble_2.wav",
+      "mime": "audio/wav",
+      "bytes": 11952,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_wet_cobble_3",
+      "path": "./assets/sfx/footsteps_wet_cobble_3.wav",
+      "mime": "audio/wav",
+      "bytes": 12834,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_wet_cobble_4",
+      "path": "./assets/sfx/footsteps_wet_cobble_4.wav",
+      "mime": "audio/wav",
+      "bytes": 11952,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_wet_cobble_5",
+      "path": "./assets/sfx/footsteps_wet_cobble_5.wav",
+      "mime": "audio/wav",
+      "bytes": 12834,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_dry_cobble_0",
+      "path": "./assets/sfx/footsteps_dry_cobble_0.wav",
+      "mime": "audio/wav",
+      "bytes": 10628,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_dry_cobble_1",
+      "path": "./assets/sfx/footsteps_dry_cobble_1.wav",
+      "mime": "audio/wav",
+      "bytes": 11510,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_dry_cobble_2",
+      "path": "./assets/sfx/footsteps_dry_cobble_2.wav",
+      "mime": "audio/wav",
+      "bytes": 12392,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_dry_cobble_3",
+      "path": "./assets/sfx/footsteps_dry_cobble_3.wav",
+      "mime": "audio/wav",
+      "bytes": 10628,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_dry_cobble_4",
+      "path": "./assets/sfx/footsteps_dry_cobble_4.wav",
+      "mime": "audio/wav",
+      "bytes": 11510,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_dry_cobble_5",
+      "path": "./assets/sfx/footsteps_dry_cobble_5.wav",
+      "mime": "audio/wav",
+      "bytes": 12392,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_wood_0",
+      "path": "./assets/sfx/footsteps_wood_0.wav",
+      "mime": "audio/wav",
+      "bytes": 11068,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_wood_1",
+      "path": "./assets/sfx/footsteps_wood_1.wav",
+      "mime": "audio/wav",
+      "bytes": 11952,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_wood_2",
+      "path": "./assets/sfx/footsteps_wood_2.wav",
+      "mime": "audio/wav",
+      "bytes": 12832,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_wood_3",
+      "path": "./assets/sfx/footsteps_wood_3.wav",
+      "mime": "audio/wav",
+      "bytes": 11068,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_wood_4",
+      "path": "./assets/sfx/footsteps_wood_4.wav",
+      "mime": "audio/wav",
+      "bytes": 11952,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_wood_5",
+      "path": "./assets/sfx/footsteps_wood_5.wav",
+      "mime": "audio/wav",
+      "bytes": 12832,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_marble_0",
+      "path": "./assets/sfx/footsteps_marble_0.wav",
+      "mime": "audio/wav",
+      "bytes": 11952,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_marble_1",
+      "path": "./assets/sfx/footsteps_marble_1.wav",
+      "mime": "audio/wav",
+      "bytes": 12834,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_marble_2",
+      "path": "./assets/sfx/footsteps_marble_2.wav",
+      "mime": "audio/wav",
+      "bytes": 13716,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_marble_3",
+      "path": "./assets/sfx/footsteps_marble_3.wav",
+      "mime": "audio/wav",
+      "bytes": 11952,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_marble_4",
+      "path": "./assets/sfx/footsteps_marble_4.wav",
+      "mime": "audio/wav",
+      "bytes": 12834,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_marble_5",
+      "path": "./assets/sfx/footsteps_marble_5.wav",
+      "mime": "audio/wav",
+      "bytes": 13716,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_killer_stomp_0",
+      "path": "./assets/sfx/footsteps_killer_stomp_0.wav",
+      "mime": "audio/wav",
+      "bytes": 13274,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_killer_stomp_1",
+      "path": "./assets/sfx/footsteps_killer_stomp_1.wav",
+      "mime": "audio/wav",
+      "bytes": 14156,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_killer_stomp_2",
+      "path": "./assets/sfx/footsteps_killer_stomp_2.wav",
+      "mime": "audio/wav",
+      "bytes": 13274,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_killer_stomp_3",
+      "path": "./assets/sfx/footsteps_killer_stomp_3.wav",
+      "mime": "audio/wav",
+      "bytes": 14156,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_killer_stomp_4",
+      "path": "./assets/sfx/footsteps_killer_stomp_4.wav",
+      "mime": "audio/wav",
+      "bytes": 13274,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_footsteps_killer_stomp_5",
+      "path": "./assets/sfx/footsteps_killer_stomp_5.wav",
+      "mime": "audio/wav",
+      "bytes": 14156,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_exertion_breath_0",
+      "path": "./assets/sfx/exertion_breath_0.wav",
+      "mime": "audio/wav",
+      "bytes": 17684,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_exertion_breath_1",
+      "path": "./assets/sfx/exertion_breath_1.wav",
+      "mime": "audio/wav",
+      "bytes": 17684,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_exertion_breath_2",
+      "path": "./assets/sfx/exertion_breath_2.wav",
+      "mime": "audio/wav",
+      "bytes": 17684,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_exertion_breath_3",
+      "path": "./assets/sfx/exertion_breath_3.wav",
+      "mime": "audio/wav",
+      "bytes": 17684,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_exertion_gasp_0",
+      "path": "./assets/sfx/exertion_gasp_0.wav",
+      "mime": "audio/wav",
+      "bytes": 24740,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_exertion_gasp_1",
+      "path": "./assets/sfx/exertion_gasp_1.wav",
+      "mime": "audio/wav",
+      "bytes": 24740,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_blade_draw_0",
+      "path": "./assets/sfx/blade_draw_0.wav",
+      "mime": "audio/wav",
+      "bytes": 15920,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_blade_draw_1",
+      "path": "./assets/sfx/blade_draw_1.wav",
+      "mime": "audio/wav",
+      "bytes": 15920,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_blade_draw_2",
+      "path": "./assets/sfx/blade_draw_2.wav",
+      "mime": "audio/wav",
+      "bytes": 15920,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_cloak_rustle_0",
+      "path": "./assets/sfx/cloak_rustle_0.wav",
+      "mime": "audio/wav",
+      "bytes": 13274,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_cloak_rustle_1",
+      "path": "./assets/sfx/cloak_rustle_1.wav",
+      "mime": "audio/wav",
+      "bytes": 13274,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_cloak_rustle_2",
+      "path": "./assets/sfx/cloak_rustle_2.wav",
+      "mime": "audio/wav",
+      "bytes": 13274,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_door_bash_0",
+      "path": "./assets/sfx/door_bash_0.wav",
+      "mime": "audio/wav",
+      "bytes": 20330,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_door_bash_1",
+      "path": "./assets/sfx/door_bash_1.wav",
+      "mime": "audio/wav",
+      "bytes": 20330,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_door_bash_2",
+      "path": "./assets/sfx/door_bash_2.wav",
+      "mime": "audio/wav",
+      "bytes": 20330,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_lagoon_water",
+      "path": "./assets/sfx/lagoon_water.m4a",
+      "mime": "audio/mp4",
+      "bytes": 44636,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_raven_caw_0",
+      "path": "./assets/sfx/raven_caw_0.wav",
+      "mime": "audio/wav",
+      "bytes": 22976,
+      "rawBase64": false
+    },
+    {
+      "id": "sfx_raven_caw_1",
+      "path": "./assets/sfx/raven_caw_1.wav",
+      "mime": "audio/wav",
+      "bytes": 23858,
+      "rawBase64": false
+    },
+    {
+      "id": "voice_narrator_act1_dusk",
+      "path": "./assets/voice/narrator_act1_dusk.m4a",
+      "mime": "audio/mp4",
+      "bytes": 28732,
+      "rawBase64": false
+    },
+    {
+      "id": "voice_lorenzo_bark_dusk",
+      "path": "./assets/voice/lorenzo_bark_dusk.m4a",
+      "mime": "audio/mp4",
+      "bytes": 23150,
+      "rawBase64": false
+    },
+    {
+      "id": "voice_lorenzo_act1_open",
+      "path": "./assets/voice/lorenzo_act1_open.m4a",
+      "mime": "audio/mp4",
+      "bytes": 29346,
+      "rawBase64": false
+    },
+    {
+      "id": "voice_lorenzo_act1_pass",
+      "path": "./assets/voice/lorenzo_act1_pass.m4a",
+      "mime": "audio/mp4",
+      "bytes": 27168,
+      "rawBase64": false
+    },
+    {
+      "id": "voice_priest_bark_dusk",
+      "path": "./assets/voice/priest_bark_dusk.m4a",
+      "mime": "audio/mp4",
+      "bytes": 25497,
+      "rawBase64": false
+    },
+    {
+      "id": "voice_priest_act2_open",
+      "path": "./assets/voice/priest_act2_open.m4a",
+      "mime": "audio/mp4",
+      "bytes": 30267,
+      "rawBase64": false
+    },
+    {
+      "id": "voice_priest_act2_lore",
+      "path": "./assets/voice/priest_act2_lore.m4a",
+      "mime": "audio/mp4",
+      "bytes": 25406,
+      "rawBase64": false
+    },
+    {
+      "id": "voice_marco_bark_dusk",
+      "path": "./assets/voice/marco_bark_dusk.m4a",
+      "mime": "audio/mp4",
+      "bytes": 25558,
+      "rawBase64": false
+    },
+    {
+      "id": "voice_marco_act2_open",
+      "path": "./assets/voice/marco_act2_open.m4a",
+      "mime": "audio/mp4",
+      "bytes": 26576,
+      "rawBase64": false
+    },
+    {
+      "id": "voice_narrator_act3_curfew",
+      "path": "./assets/voice/narrator_act3_curfew.m4a",
+      "mime": "audio/mp4",
+      "bytes": 30665,
+      "rawBase64": false
+    },
+    {
+      "id": "voice_lorenzo_bark_storm",
+      "path": "./assets/voice/lorenzo_bark_storm.m4a",
+      "mime": "audio/mp4",
+      "bytes": 27820,
+      "rawBase64": false
+    },
+    {
+      "id": "voice_sofia_bark_storm",
+      "path": "./assets/voice/sofia_bark_storm.m4a",
+      "mime": "audio/mp4",
+      "bytes": 27479,
+      "rawBase64": false
+    },
+    {
+      "id": "voice_sofia_act3_open",
+      "path": "./assets/voice/sofia_act3_open.m4a",
+      "mime": "audio/mp4",
+      "bytes": 30516,
+      "rawBase64": false
+    },
+    {
+      "id": "voice_sofia_act3_mold",
+      "path": "./assets/voice/sofia_act3_mold.m4a",
+      "mime": "audio/mp4",
+      "bytes": 28587,
+      "rawBase64": false
+    },
+    {
+      "id": "voice_clara_bark",
+      "path": "./assets/voice/clara_bark.m4a",
+      "mime": "audio/mp4",
+      "bytes": 27348,
+      "rawBase64": false
+    },
+    {
+      "id": "voice_clara_act4_open",
+      "path": "./assets/voice/clara_act4_open.m4a",
+      "mime": "audio/mp4",
+      "bytes": 30812,
+      "rawBase64": false
+    },
+    {
+      "id": "voice_clara_act5_open",
+      "path": "./assets/voice/clara_act5_open.m4a",
+      "mime": "audio/mp4",
+      "bytes": 29035,
+      "rawBase64": false
+    },
+    {
+      "id": "voice_violetta_bark",
+      "path": "./assets/voice/violetta_bark.m4a",
+      "mime": "audio/mp4",
+      "bytes": 24054,
+      "rawBase64": false
+    },
+    {
+      "id": "voice_violetta_act4_open",
+      "path": "./assets/voice/violetta_act4_open.m4a",
+      "mime": "audio/mp4",
+      "bytes": 30520,
+      "rawBase64": false
+    },
+    {
+      "id": "voice_enzo_bark_fog",
+      "path": "./assets/voice/enzo_bark_fog.m4a",
+      "mime": "audio/mp4",
+      "bytes": 27152,
+      "rawBase64": false
+    },
+    {
+      "id": "voice_silvia_bark_finale",
+      "path": "./assets/voice/silvia_bark_finale.m4a",
+      "mime": "audio/mp4",
+      "bytes": 29457,
+      "rawBase64": false
+    },
+    {
+      "id": "voice_narrator_act7_finale",
+      "path": "./assets/voice/narrator_act7_finale.m4a",
+      "mime": "audio/mp4",
+      "bytes": 27113,
+      "rawBase64": false
+    }
+  ],
+  "globals": {
+    "NOCTURNE_EMBEDDED_M4A_B64": {
+      "$asset": "audio_nocturne_soul"
+    },
+    "NOCTURNE_PBR_ASSETS": {
+      "0": {
+        "name": "Venetian Belgian-Block Cobblestones",
+        "worldScale": 1.75,
+        "size": 1024,
+        "albedo": {
+          "$asset": "textures_pbr_layer_00_albedo"
+        },
+        "normal": {
+          "$asset": "textures_pbr_layer_00_normal"
+        },
+        "ormh": {
+          "$asset": "textures_pbr_layer_00_ormh"
+        }
+      },
+      "1": {
+        "name": "Istrian Gothic Ashlar Limestone",
+        "worldScale": 1.95,
+        "size": 1024,
+        "albedo": {
+          "$asset": "textures_pbr_layer_01_albedo"
+        },
+        "normal": {
+          "$asset": "textures_pbr_layer_01_normal"
+        },
+        "ormh": {
+          "$asset": "textures_pbr_layer_01_ormh"
+        }
+      },
+      "2": {
+        "name": "Venetian Coppi Terracotta Roof Tiles",
+        "worldScale": 2.0,
+        "size": 1024,
+        "albedo": {
+          "$asset": "textures_pbr_layer_02_albedo"
+        },
+        "normal": {
+          "$asset": "textures_pbr_layer_02_normal"
+        },
+        "ormh": {
+          "$asset": "textures_pbr_layer_02_ormh"
+        }
+      },
+      "4": {
+        "name": "Forged Dark Wrought Iron & Metal",
+        "worldScale": 1.35,
+        "size": 768,
+        "albedo": {
+          "$asset": "textures_pbr_layer_04_albedo"
+        },
+        "normal": {
+          "$asset": "textures_pbr_layer_04_normal"
+        },
+        "ormh": {
+          "$asset": "textures_pbr_layer_04_ormh"
+        }
+      },
+      "6": {
+        "name": "Weathered European Timber & Wainscot",
+        "worldScale": 1.55,
+        "size": 1024,
+        "albedo": {
+          "$asset": "textures_pbr_layer_06_albedo"
+        },
+        "normal": {
+          "$asset": "textures_pbr_layer_06_normal"
+        },
+        "ormh": {
+          "$asset": "textures_pbr_layer_06_ormh"
+        }
+      },
+      "7": {
+        "name": "Tailored Charcoal Wool Herringbone",
+        "worldScale": 0.3,
+        "size": 512,
+        "albedo": {
+          "$asset": "textures_pbr_layer_07_albedo"
+        },
+        "normal": {
+          "$asset": "textures_pbr_layer_07_normal"
+        },
+        "ormh": {
+          "$asset": "textures_pbr_layer_07_ormh"
+        }
+      },
+      "8": {
+        "name": "Interior Herringbone Oak Parquet",
+        "worldScale": 1.75,
+        "size": 1024,
+        "albedo": {
+          "$asset": "textures_pbr_layer_08_albedo"
+        },
+        "normal": {
+          "$asset": "textures_pbr_layer_08_normal"
+        },
+        "ormh": {
+          "$asset": "textures_pbr_layer_08_ormh"
+        }
+      },
+      "9": {
+        "name": "Interior Venetian Marmorino Wall Plaster",
+        "worldScale": 1.4,
+        "size": 1024,
+        "albedo": {
+          "$asset": "textures_pbr_layer_09_albedo"
+        },
+        "normal": {
+          "$asset": "textures_pbr_layer_09_normal"
+        },
+        "ormh": {
+          "$asset": "textures_pbr_layer_09_ormh"
+        }
+      },
+      "10": {
+        "name": "Venetian Plush Velvet Drapery & Rugs",
+        "worldScale": 0.45,
+        "size": 512,
+        "albedo": {
+          "$asset": "textures_pbr_layer_10_albedo"
+        },
+        "normal": {
+          "$asset": "textures_pbr_layer_10_normal"
+        },
+        "ormh": {
+          "$asset": "textures_pbr_layer_10_ormh"
+        }
+      },
+      "12": {
+        "name": "Checkered Veined European Marble Floor",
+        "worldScale": 2.0,
+        "size": 1024,
+        "albedo": {
+          "$asset": "textures_pbr_layer_12_albedo"
+        },
+        "normal": {
+          "$asset": "textures_pbr_layer_12_normal"
+        },
+        "ormh": {
+          "$asset": "textures_pbr_layer_12_ormh"
+        }
+      },
+      "14": {
+        "name": "Aged Dark Oak Cathedral Door Planks",
+        "worldScale": 1.65,
+        "size": 1024,
+        "albedo": {
+          "$asset": "textures_pbr_layer_14_albedo"
+        },
+        "normal": {
+          "$asset": "textures_pbr_layer_14_normal"
+        },
+        "ormh": {
+          "$asset": "textures_pbr_layer_14_ormh"
+        }
+      },
+      "15": {
+        "name": "Interior Architectural Ceiling Plaster",
+        "worldScale": 1.2,
+        "size": 768,
+        "albedo": {
+          "$asset": "textures_pbr_layer_15_albedo"
+        },
+        "normal": {
+          "$asset": "textures_pbr_layer_15_normal"
+        },
+        "ormh": {
+          "$asset": "textures_pbr_layer_15_ormh"
+        }
+      },
+      "16": {
+        "name": "Old Venetian Terracotta Clay Brick",
+        "worldScale": 1.55,
+        "size": 1024,
+        "albedo": {
+          "$asset": "textures_pbr_layer_16_albedo"
+        },
+        "normal": {
+          "$asset": "textures_pbr_layer_16_normal"
+        },
+        "ormh": {
+          "$asset": "textures_pbr_layer_16_ormh"
+        }
+      },
+      "17": {
+        "name": "Autumn Park Earth & Fallen Leaves",
+        "worldScale": 1.7,
+        "size": 640,
+        "albedo": {
+          "$asset": "textures_pbr_layer_17_albedo"
+        },
+        "normal": {
+          "$asset": "textures_pbr_layer_17_normal"
+        },
+        "ormh": {
+          "$asset": "textures_pbr_layer_17_ormh"
+        }
+      },
+      "18": {
+        "name": "Gnarled Gothic Tree Bark",
+        "worldScale": 1.1,
+        "size": 640,
+        "albedo": {
+          "$asset": "textures_pbr_layer_18_albedo"
+        },
+        "normal": {
+          "$asset": "textures_pbr_layer_18_normal"
+        },
+        "ormh": {
+          "$asset": "textures_pbr_layer_18_ormh"
+        }
+      },
+      "19": {
+        "name": "Peeling Venetian Intonaco Plaster",
+        "worldScale": 1.75,
+        "size": 1024,
+        "albedo": {
+          "$asset": "textures_pbr_layer_19_albedo"
+        },
+        "normal": {
+          "$asset": "textures_pbr_layer_19_normal"
+        },
+        "ormh": {
+          "$asset": "textures_pbr_layer_19_ormh"
+        }
+      },
+      "20": {
+        "name": "Patinated Verdigris Copper Domes",
+        "worldScale": 1.45,
+        "size": 1024,
+        "albedo": {
+          "$asset": "textures_pbr_layer_20_albedo"
+        },
+        "normal": {
+          "$asset": "textures_pbr_layer_20_normal"
+        },
+        "ormh": {
+          "$asset": "textures_pbr_layer_20_ormh"
+        }
+      },
+      "24": {
+        "name": "Weathered Oiled Leather",
+        "worldScale": 0.45,
+        "size": 512,
+        "albedo": {
+          "$asset": "textures_pbr_layer_24_albedo"
+        },
+        "normal": {
+          "$asset": "textures_pbr_layer_24_normal"
+        },
+        "ormh": {
+          "$asset": "textures_pbr_layer_24_ormh"
+        }
+      },
+      "25": {
+        "name": "Tarnished Antique Brass",
+        "worldScale": 0.5,
+        "size": 512,
+        "albedo": {
+          "$asset": "textures_pbr_layer_25_albedo"
+        },
+        "normal": {
+          "$asset": "textures_pbr_layer_25_normal"
+        },
+        "ormh": {
+          "$asset": "textures_pbr_layer_25_ormh"
+        }
+      },
+      "26": {
+        "name": "Forged Dark Iron & Gondola Lacquer",
+        "worldScale": 0.85,
+        "size": 512,
+        "albedo": {
+          "$asset": "textures_pbr_layer_26_albedo"
+        },
+        "normal": {
+          "$asset": "textures_pbr_layer_26_normal"
+        },
+        "ormh": {
+          "$asset": "textures_pbr_layer_26_ormh"
+        }
+      },
+      "27": {
+        "name": "Venetian Terrazzo & Carved Stone",
+        "worldScale": 1.6,
+        "size": 512,
+        "albedo": {
+          "$asset": "textures_pbr_layer_27_albedo"
+        },
+        "normal": {
+          "$asset": "textures_pbr_layer_27_normal"
+        },
+        "ormh": {
+          "$asset": "textures_pbr_layer_27_ormh"
+        }
+      },
+      "28": {
+        "name": "Mossy Wet Alley Cobblestones",
+        "worldScale": 2.1,
+        "size": 512,
+        "albedo": {
+          "$asset": "textures_pbr_layer_28_albedo"
+        },
+        "normal": {
+          "$asset": "textures_pbr_layer_28_normal"
+        },
+        "ormh": {
+          "$asset": "textures_pbr_layer_28_ormh"
+        }
+      },
+      "29": {
+        "name": "Carved Weathered Istrian Ashlar Stone",
+        "worldScale": 2.2,
+        "size": 512,
+        "albedo": {
+          "$asset": "textures_pbr_layer_29_albedo"
+        },
+        "normal": {
+          "$asset": "textures_pbr_layer_29_normal"
+        },
+        "ormh": {
+          "$asset": "textures_pbr_layer_29_ormh"
+        }
+      },
+      "30": {
+        "name": "Weathered Teal-Blue Venetian Intonaco Plaster",
+        "worldScale": 2.4,
+        "size": 512,
+        "albedo": {
+          "$asset": "textures_pbr_layer_30_albedo"
+        },
+        "normal": {
+          "$asset": "textures_pbr_layer_30_normal"
+        },
+        "ormh": {
+          "$asset": "textures_pbr_layer_30_ormh"
+        }
+      }
+    },
+    "NOCTURNE_CHAR_ATLAS": {
+      "size": 2048,
+      "albedo": {
+        "$asset": "textures_char_atlas_albedo"
+      },
+      "normal": {
+        "$asset": "textures_char_atlas_normal"
+      },
+      "ormh": {
+        "$asset": "textures_char_atlas_ormh"
+      },
+      "alpha": {
+        "$asset": "textures_char_atlas_alpha"
+      }
+    },
+    "NOCTURNE_AUDIO_ASSETS": {
+      "rain_outdoor": {
+        "$asset": "sfx_rain_outdoor"
+      },
+      "rain_indoor": {
+        "$asset": "sfx_rain_indoor"
+      },
+      "thunder": [
+        {
+          "$asset": "sfx_thunder_0"
+        },
+        {
+          "$asset": "sfx_thunder_1"
+        },
+        {
+          "$asset": "sfx_thunder_2"
+        }
+      ],
+      "footsteps": {
+        "wet_cobble": [
+          {
+            "$asset": "sfx_footsteps_wet_cobble_0"
+          },
+          {
+            "$asset": "sfx_footsteps_wet_cobble_1"
+          },
+          {
+            "$asset": "sfx_footsteps_wet_cobble_2"
+          },
+          {
+            "$asset": "sfx_footsteps_wet_cobble_3"
+          },
+          {
+            "$asset": "sfx_footsteps_wet_cobble_4"
+          },
+          {
+            "$asset": "sfx_footsteps_wet_cobble_5"
+          }
+        ],
+        "dry_cobble": [
+          {
+            "$asset": "sfx_footsteps_dry_cobble_0"
+          },
+          {
+            "$asset": "sfx_footsteps_dry_cobble_1"
+          },
+          {
+            "$asset": "sfx_footsteps_dry_cobble_2"
+          },
+          {
+            "$asset": "sfx_footsteps_dry_cobble_3"
+          },
+          {
+            "$asset": "sfx_footsteps_dry_cobble_4"
+          },
+          {
+            "$asset": "sfx_footsteps_dry_cobble_5"
+          }
+        ],
+        "wood": [
+          {
+            "$asset": "sfx_footsteps_wood_0"
+          },
+          {
+            "$asset": "sfx_footsteps_wood_1"
+          },
+          {
+            "$asset": "sfx_footsteps_wood_2"
+          },
+          {
+            "$asset": "sfx_footsteps_wood_3"
+          },
+          {
+            "$asset": "sfx_footsteps_wood_4"
+          },
+          {
+            "$asset": "sfx_footsteps_wood_5"
+          }
+        ],
+        "marble": [
+          {
+            "$asset": "sfx_footsteps_marble_0"
+          },
+          {
+            "$asset": "sfx_footsteps_marble_1"
+          },
+          {
+            "$asset": "sfx_footsteps_marble_2"
+          },
+          {
+            "$asset": "sfx_footsteps_marble_3"
+          },
+          {
+            "$asset": "sfx_footsteps_marble_4"
+          },
+          {
+            "$asset": "sfx_footsteps_marble_5"
+          }
+        ],
+        "killer_stomp": [
+          {
+            "$asset": "sfx_footsteps_killer_stomp_0"
+          },
+          {
+            "$asset": "sfx_footsteps_killer_stomp_1"
+          },
+          {
+            "$asset": "sfx_footsteps_killer_stomp_2"
+          },
+          {
+            "$asset": "sfx_footsteps_killer_stomp_3"
+          },
+          {
+            "$asset": "sfx_footsteps_killer_stomp_4"
+          },
+          {
+            "$asset": "sfx_footsteps_killer_stomp_5"
+          }
+        ]
+      },
+      "exertion_breath": [
+        {
+          "$asset": "sfx_exertion_breath_0"
+        },
+        {
+          "$asset": "sfx_exertion_breath_1"
+        },
+        {
+          "$asset": "sfx_exertion_breath_2"
+        },
+        {
+          "$asset": "sfx_exertion_breath_3"
+        }
+      ],
+      "exertion_gasp": [
+        {
+          "$asset": "sfx_exertion_gasp_0"
+        },
+        {
+          "$asset": "sfx_exertion_gasp_1"
+        }
+      ],
+      "blade_draw": [
+        {
+          "$asset": "sfx_blade_draw_0"
+        },
+        {
+          "$asset": "sfx_blade_draw_1"
+        },
+        {
+          "$asset": "sfx_blade_draw_2"
+        }
+      ],
+      "cloak_rustle": [
+        {
+          "$asset": "sfx_cloak_rustle_0"
+        },
+        {
+          "$asset": "sfx_cloak_rustle_1"
+        },
+        {
+          "$asset": "sfx_cloak_rustle_2"
+        }
+      ],
+      "door_bash": [
+        {
+          "$asset": "sfx_door_bash_0"
+        },
+        {
+          "$asset": "sfx_door_bash_1"
+        },
+        {
+          "$asset": "sfx_door_bash_2"
+        }
+      ],
+      "lagoon_water": {
+        "$asset": "sfx_lagoon_water"
+      },
+      "raven_caw": [
+        {
+          "$asset": "sfx_raven_caw_0"
+        },
+        {
+          "$asset": "sfx_raven_caw_1"
+        }
+      ]
+    },
+    "NOCTURNE_VOICE_ASSETS": {
+      "narrator_act1_dusk": {
+        "$asset": "voice_narrator_act1_dusk"
+      },
+      "lorenzo_bark_dusk": {
+        "$asset": "voice_lorenzo_bark_dusk"
+      },
+      "lorenzo_act1_open": {
+        "$asset": "voice_lorenzo_act1_open"
+      },
+      "lorenzo_act1_pass": {
+        "$asset": "voice_lorenzo_act1_pass"
+      },
+      "priest_bark_dusk": {
+        "$asset": "voice_priest_bark_dusk"
+      },
+      "priest_act2_open": {
+        "$asset": "voice_priest_act2_open"
+      },
+      "priest_act2_lore": {
+        "$asset": "voice_priest_act2_lore"
+      },
+      "marco_bark_dusk": {
+        "$asset": "voice_marco_bark_dusk"
+      },
+      "marco_act2_open": {
+        "$asset": "voice_marco_act2_open"
+      },
+      "narrator_act3_curfew": {
+        "$asset": "voice_narrator_act3_curfew"
+      },
+      "lorenzo_bark_storm": {
+        "$asset": "voice_lorenzo_bark_storm"
+      },
+      "sofia_bark_storm": {
+        "$asset": "voice_sofia_bark_storm"
+      },
+      "sofia_act3_open": {
+        "$asset": "voice_sofia_act3_open"
+      },
+      "sofia_act3_mold": {
+        "$asset": "voice_sofia_act3_mold"
+      },
+      "clara_bark": {
+        "$asset": "voice_clara_bark"
+      },
+      "clara_act4_open": {
+        "$asset": "voice_clara_act4_open"
+      },
+      "clara_act5_open": {
+        "$asset": "voice_clara_act5_open"
+      },
+      "violetta_bark": {
+        "$asset": "voice_violetta_bark"
+      },
+      "violetta_act4_open": {
+        "$asset": "voice_violetta_act4_open"
+      },
+      "enzo_bark_fog": {
+        "$asset": "voice_enzo_bark_fog"
+      },
+      "silvia_bark_finale": {
+        "$asset": "voice_silvia_bark_finale"
+      },
+      "narrator_act7_finale": {
+        "$asset": "voice_narrator_act7_finale"
+      }
+    }
+  }
+}

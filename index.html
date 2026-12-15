@@ -1,0 +1,900 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>十一月的萧邦 · 夜曲 // 诺克维亚 3D 雨夜开放世界</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23050811'/%3E%3Cpath d='M20.5 7.5a9.5 9.5 0 1 0 4 15.8A8 8 0 0 1 20.5 7.5z' fill='%23f3c98b'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles/main.css" />
+</head>
+<body class="relative w-screen h-screen overflow-hidden text-slate-100 antialiased">
+
+  <!-- Full-Screen AAA WebGL2 Open-World Viewport -->
+  <canvas id="worldCanvas" class="w-full h-full block cursor-grab active:cursor-grabbing" style="touch-action:none;"></canvas>
+
+  <!-- Subtle Camera Shutter Flash Overlay for Photo Mode (P) + Stealth/Adrenaline/Injury Vignettes -->
+  <div id="stealthVignette" class="pointer-events-none fixed inset-0 z-10 opacity-0 transition-opacity duration-300"></div>
+  <div id="binPeepOverlay" class="pointer-events-none fixed inset-0 z-10 opacity-0 transition-opacity duration-200"></div>
+  <div id="adrenalineVignette" class="pointer-events-none fixed inset-0 z-10 opacity-0 transition-opacity duration-150"></div>
+  <div id="injurySlashOverlay" class="pointer-events-none fixed inset-0 z-10 opacity-0 transition-opacity duration-200"></div>
+  <div id="shutterFlash" class="pointer-events-none fixed inset-0 z-50 bg-white/80 opacity-0 transition-opacity duration-200"></div>
+
+  <!-- Live Stealth / Combat Transient Alert Pill (strictly hidden in Free-Roam & when idle!) -->
+  <div id="stealthEyePill" class="hidden pointer-events-none eye-alert"></div>
+
+  <!-- Bottom-Right Story-Mode Lantern Risk/Reward HUD (Dread, Oil, Flare Ring, Hint & Stumble Warning; strictly hidden in Free-Roam!) -->
+  <div id="lanternRiskHud" class="hidden">
+    <div id="stumbleWarnPill" class="hidden px-2.5 py-1 rounded-full text-xs font-semibold" style="background:rgba(120,53,15,0.88); border:1px solid rgba(251,191,36,0.75); color:#fef3c7;">
+      ⚠ 暗巷摸黑疾走易绊倒
+    </div>
+    <div id="lanternHintLine" class="hidden px-2.5 py-1 rounded-lg text-xs text-right whitespace-nowrap" style="background:rgba(6,9,18,0.76); border:1px solid rgba(255,255,255,0.12); color:#e2e8f0; backdrop-filter:blur(10px); max-width:340px;"></div>
+    <div id="lanternGaugesCard" class="hidden lantern-gauge-card">
+      <div id="dreadGaugeWrap" class="flex flex-col gap-1">
+        <div class="flex items-center justify-between text-xs">
+          <span style="color:#fda4af; font-weight:600;">恐惧</span>
+          <span id="dreadPctText" class="font-mono tabular-nums" style="color:#fecdd3;">0%</span>
+        </div>
+        <div class="lantern-bar-track"><div id="dreadBarFill" class="lantern-bar-fill" style="width:0%; background:#f43f5e;"></div></div>
+      </div>
+      <div id="oilGaugeWrap" class="flex flex-col gap-1">
+        <div class="flex items-center justify-between text-xs">
+          <span style="color:#fde68a; font-weight:600;">灯油</span>
+          <span id="oilPctText" class="font-mono tabular-nums" style="color:#fef3c7;">100%</span>
+        </div>
+        <div class="lantern-bar-track"><div id="oilBarFill" class="lantern-bar-fill" style="width:100%; background:#f59e0b;"></div></div>
+      </div>
+    </div>
+  </div>
+  <!-- Standalone Sleek Sprint Stamina HUD Pill (Story Mode & Free-Roam) -->
+  <div id="staminaHudPill" class="hidden is-idle-full" aria-label="Sprint Stamina">
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; font-size:10px; line-height:1.15;">
+      <span id="staminaLabelText" style="color:rgba(243, 201, 139, 0.90); font-weight:600; letter-spacing:0.08em;">体力 · STAMINA</span>
+      <span id="staminaValueText" class="font-mono tabular-nums" style="color:#fde68a; font-weight:600;">100%</span>
+    </div>
+    <div class="stamina-bar-track">
+      <div id="staminaBarFill" class="stamina-bar-fill"></div>
+    </div>
+  </div>
+  <!-- Cinematic Dialogue Letterbox Bars -->
+  <div id="dialogueLetterboxTop" class="dlg-letterbox"></div>
+  <div id="dialogueLetterboxBottom" class="dlg-letterbox"></div>
+
+  <!-- Top-Center AAA Compass Bar -->
+  <div id="compassBarWrap" class="hidden">
+    <canvas id="compassBarCanvas" width="412" height="34" style="width:min(412px, 46vw); height:34px; display:block;"></canvas>
+  </div>
+
+  <!-- Clue Acquired & Quest Updated Feedback Banner -->
+  <div id="questFeedbackBanner" class="hidden">
+    <div id="qfbKicker" style="font-size:11px; letter-spacing:0.22em; color:#f3c98b; font-weight:700; text-transform:uppercase;">✦ 线索收录 · 任务更新</div>
+    <div id="qfbHeadline" class="serif-title" style="font-size:17px; font-weight:700; color:#fef3c7; margin-top:3px;"></div>
+    <div id="qfbSubline" style="font-size:12px; color:rgba(226,232,240,0.92); margin-top:4px;"></div>
+  </div>
+
+  <!-- Atmospheric Act Chapter Title Card -->
+  <div id="chapterTitleCard" class="hidden">
+    <div style="text-align:center; padding:24px 42px; border-top:1px solid rgba(243,201,139,0.50); border-bottom:1px solid rgba(243,201,139,0.50); background:rgba(5,8,16,0.74); backdrop-filter:blur(10px); max-width:min(680px, 92vw);">
+      <div id="ctcActLabel" class="serif-title" style="font-size:13px; letter-spacing:0.28em; color:#f3c98b;">夜的第一章 · 暮色序章</div>
+      <div id="ctcTitle" class="serif-title" style="font-size:clamp(22px, 3vw, 34px); font-weight:700; letter-spacing:0.14em; color:#fef3c7; margin-top:6px;">黄昏城门与黑绒马车</div>
+      <div id="ctcSubtitle" style="font-size:12px; color:rgba(203,213,225,0.92); margin-top:8px; letter-spacing:0.08em;"></div>
+      <div id="ctcQuote" class="serif-title" style="font-size:12.5px; font-style:italic; color:rgba(253,230,184,0.86); margin-top:10px; padding-top:8px; border-top:1px solid rgba(243,201,139,0.18); letter-spacing:0.06em;"></div>
+    </div>
+  </div>
+
+  <!-- World-Space Floating Unread Story NPC Marker -->
+  <div id="npcWorldMarker" class="hidden">
+    <span style="color:#fde047;">◆</span>
+    <span id="npcWorldMarkerText">[E] 交谈</span>
+  </div>
+
+  <!-- In-World Proximity NPC Bark Subtitle Bar -->
+  <div id="npcBarkBar" class="hidden">
+    <span id="npcBarkSpeaker" style="font-size:12px; font-weight:700; color:#f3c98b; margin-right:8px;"></span>
+    <span id="npcBarkText" style="font-size:13px; color:#f1f5f9; font-style:italic;"></span>
+  </div>
+
+  <!-- Bottom-Right Action Cluster: Item Basket [Z] + Medkit [C] + [Q] Map Ping + [R] Flare + [X] Lantern -->
+  <div id="bottomRightActionRow">
+    <button id="btnBasketMedkit" type="button" class="basket-slot-btn hidden" title="点击或按 [C] 使用急救药包恢复伤势与体力">
+      <span style="font-size:13px;">🩹</span>
+      <span id="basketMedkitLabel">急救药 ×0</span>
+      <span class="basket-keycap">C</span>
+    </button>
+    <button id="btnBasketThrow" type="button" class="basket-slot-btn" title="点击或按 [Z] 丢出/使用行囊内的道具">
+      <span id="basketThrowIcon" style="font-size:13px;">🧺</span>
+      <span id="basketThrowLabel">行囊空</span>
+      <span class="basket-keycap">Z</span>
+    </button>
+    <button id="btnQuestPing" type="button" class="hidden" title="在右上角小地图高亮显示目标亮点 (Q)">
+      <span>🧭</span>
+      <span id="questPingLabel">[Q] 指引</span>
+    </button>
+    <button id="btnLanternFlare" type="button" class="hidden" title="强光爆发眩晕前方 6m 内凶影 (R)">
+      <span id="flareRingIcon"></span>
+      <span id="flareBtnLabel">[R] 强光</span>
+    </button>
+    <button id="lanternCornerBadge" type="button" class="lantern-lit" title="切换手提灯开关与下蹲潜行 (X)">
+      <span id="lanternCornerIcon" style="font-size:14px;">🏮</span>
+      <span id="lanternCornerLabel">[X] 熄灯</span>
+    </button>
+  </div>
+
+  <!-- Steam AAA Launch Title Screen over Live Rainy-Noctavia 3D Panorama -->
+  <div id="steamTitleScreen" class="hidden">
+    <div style="width:min(540px, 92vw); display:flex; flex-direction:column; gap:20px;">
+      <div style="display:flex; flex-direction:column; gap:6px;">
+        <div style="font-size:11px; letter-spacing:0.28em; color:rgba(243,201,139,0.82); text-transform:uppercase; font-family:ui-monospace,monospace;">
+          NOCTAVIA · NOVEMBER 7, 1888 · MASTER EDITION
+        </div>
+        <h1 class="serif-title" style="font-size:clamp(28px, 4.0vw, 44px); font-weight:700; letter-spacing:0.08em; color:#fef3c7; text-shadow:0 4px 28px rgba(0,0,0,0.85), 0 0 32px rgba(243,201,139,0.28); line-height:1.15; white-space:nowrap;">
+          十一月的萧邦 · 夜曲
+        </h1>
+        <div id="menuSubtitle" style="font-size:13px; color:rgba(203,213,225,0.88); letter-spacing:0.06em; line-height:1.5;">
+          诺克维亚雾城雨夜开放世界 · 恐怖解谜追逃与纯净鉴赏
+        </div>
+      </div>
+
+      <div style="display:flex; flex-direction:column; gap:10px;">
+        <button id="btnMenuContinue" type="button" class="steam-menu-btn hidden" style="border-color:rgba(52, 211, 153, 0.72); background:linear-gradient(135deg, rgba(6, 46, 36, 0.82), rgba(10, 22, 32, 0.88)); box-shadow:0 8px 28px rgba(16, 185, 129, 0.20);">
+          <span id="lblMenuContinueTitle" style="font-size:15px; font-weight:700; color:#d1fae5; letter-spacing:0.06em;">▶ 继续游戏 · 读取上次剧情存档</span>
+          <span id="lblMenuContinueDesc" style="font-size:12px; color:rgba(167,243,208,0.88);">自动恢复上次章节、线索、位置与行囊物资</span>
+        </button>
+
+        <button id="btnMenuStory" type="button" class="steam-menu-btn story-btn">
+          <span id="lblMenuStoryTitle" style="font-size:15px; font-weight:700; color:#ffe4e6; letter-spacing:0.06em;">🩸 剧情模式 · 夜的七章</span>
+          <span id="lblMenuStoryDesc" style="font-size:12px; color:rgba(253,164,175,0.85);">1888 诺克维亚悬疑追逃 · 从「夜的第一章」至「夜的第七章」奏响终场《夜曲》</span>
+        </button>
+
+        <button id="btnMenuFree" type="button" class="steam-menu-btn">
+          <span id="lblMenuFreeTitle" style="font-size:15px; font-weight:700; color:#fef3c7; letter-spacing:0.06em;">🎹 自由模式 · 夜曲漫游</span>
+          <span id="lblMenuFreeDesc" style="font-size:12px; color:rgba(203,213,225,0.82);">纯净诺克维亚雾城鉴赏 · 全程奏响《夜曲》实录原声</span>
+        </button>
+
+        <button id="btnMenuSettings" type="button" class="steam-menu-btn">
+          <span id="lblMenuSetTitle" style="font-size:14px; font-weight:600; color:#e2e8f0; letter-spacing:0.06em;">⚙ 游戏设置 · SETTINGS</span>
+          <span id="lblMenuSetDesc" style="font-size:12px; color:rgba(148,163,184,0.88);">帧率上限 · 渲染采样 · 画质特效 · 简/繁/英 · FOV与音频</span>
+        </button>
+      </div>
+
+      <div id="menuFooterHint" style="font-size:11px; color:rgba(148,163,184,0.76); letter-spacing:0.05em; border-top:1px solid rgba(255,255,255,0.10); padding-top:10px;">
+        WebGL2 实时渲染 · 92 栋可进入诺克维亚建筑 · 内嵌《夜曲》完整原声 · 按 Esc 返回主菜单
+      </div>
+    </div>
+  </div>
+
+  <!-- Mode-Specific Cinematic Opening Letterbox & Title Cards -->
+  <div id="openingCutsceneOverlay" class="hidden">
+    <div class="cinema-bar"></div>
+    <div style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:20px; text-align:center;">
+      <div id="openingStoryCard" class="hidden" style="background:rgba(4,7,14,0.56); border:1px solid rgba(243,201,139,0.28); border-radius:14px; padding:18px 32px; backdrop-filter:blur(8px); max-width:min(740px, 94vw); box-shadow:0 12px 40px rgba(0,0,0,0.65);">
+        <div class="serif-title" style="font-size:14px; letter-spacing:0.24em; color:#f3c98b; margin-bottom:6px;">
+          夜的第一章 · 1888 年 11 月 7 日 黄昏 17:40
+        </div>
+        <div class="serif-title" style="font-size:clamp(18px, 2.4vw, 26px); font-weight:700; letter-spacing:0.10em; color:#f8fafc; text-shadow:0 2px 16px rgba(0,0,0,0.9); white-space:nowrap;">
+          黄昏城门与黑绒马车 · 北境城门查验
+        </div>
+        <div style="font-size:12px; color:rgba(203,213,225,0.88); margin-top:8px; letter-spacing:0.08em;">
+          “打字机尚未敲下第一行血色，孤身抵埠的访客正踏入金色暮光中的北城门哨卡……”
+        </div>
+      </div>
+
+      <div id="openingFreeCard" class="hidden" style="background:rgba(4,8,16,0.48); border:1px solid rgba(243,201,139,0.32); border-radius:16px; padding:20px 36px; backdrop-filter:blur(8px); max-width:min(680px, 94vw); box-shadow:0 12px 40px rgba(0,0,0,0.55);">
+        <div class="serif-title" style="font-size:clamp(22px, 3.2vw, 32px); font-weight:700; letter-spacing:0.12em; color:#fde6b8; text-shadow:0 2px 22px rgba(0,0,0,0.9); white-space:nowrap;">
+          《十一月的萧邦 · 夜曲》
+        </div>
+        <div class="serif-title" style="font-size:14px; color:rgba(226,232,240,0.92); margin-top:10px; letter-spacing:0.14em;">
+          “为你弹奏肖邦的夜曲，纪念我死去的爱情”
+        </div>
+      </div>
+    </div>
+    <div class="cinema-bar" style="display:flex; align-items:center; justify-content:flex-end; padding:0 24px;">
+      <button id="btnSkipOpening" type="button" class="pointer-events-auto px-3 py-1 rounded-full text-xs text-slate-300 border border-white/20 hover:bg-white/10 cursor-pointer transition">
+        跳过序幕 (Space)
+      </button>
+    </div>
+  </div>
+
+  <!-- Steam AAA Settings Modal (#steamSettingsModal) -->
+  <div id="steamSettingsModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
+    <div class="nocturne-glass rounded-2xl w-full max-w-3xl max-h-[88vh] overflow-y-auto p-5 shadow-2xl border border-amber-200/30 space-y-4">
+      <div class="flex items-center justify-between border-b border-white/10 pb-3">
+        <div>
+          <h2 id="lblSettingsHeader" class="text-base font-semibold tracking-wider nocturne-gold">⚙ 游戏设置 · SETTINGS</h2>
+          <p class="text-xs nocturne-muted mt-0.5">实时生效 · 帧率上限 / 渲染采样 / 画质特效 / 多语言 / 视角与音频</p>
+        </div>
+        <button id="btnCloseSettings" type="button" class="px-3 py-1 rounded-lg text-xs bg-white/10 hover:bg-white/15 border border-white/15 cursor-pointer">
+          关闭并保存 (Esc)
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+        <!-- Left Column: Performance, Graphics, Language -->
+        <div class="space-y-3.5">
+          <div class="space-y-1.5">
+            <div class="font-semibold nocturne-gold" id="lblSetFps">帧率上限 (FPS Limit)</div>
+            <div class="grid grid-cols-3 gap-1.5">
+              <button type="button" data-fps="30" class="fps-limit-btn steam-pill">30 FPS</button>
+              <button type="button" data-fps="60" class="fps-limit-btn steam-pill active">60 FPS</button>
+              <button type="button" data-fps="0" class="fps-limit-btn steam-pill">不限帧率</button>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="font-semibold nocturne-gold" id="lblSetRscale">渲染采样 (Render Scale)</div>
+            <div class="grid grid-cols-3 gap-1.5">
+              <button type="button" data-rscale="auto" class="set-rscale-btn steam-pill active">自动稳帧</button>
+              <button type="button" data-rscale="native1x" class="set-rscale-btn steam-pill">原生 1x</button>
+              <button type="button" data-rscale="native2x" class="set-rscale-btn steam-pill">Retina 2x</button>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="font-semibold nocturne-gold" id="lblSetQual">画质等级 (Graphics Preset)</div>
+            <div class="grid grid-cols-3 gap-1.5">
+              <button type="button" data-quality="medium" class="set-qual-btn steam-pill">中</button>
+              <button type="button" data-quality="high" class="set-qual-btn steam-pill">高</button>
+              <button type="button" data-quality="ultra" class="set-qual-btn steam-pill active">极致 3A</button>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="font-semibold nocturne-gold" id="lblSetLang">界面语言 (Language)</div>
+            <div class="grid grid-cols-3 gap-1.5">
+              <button type="button" data-lang="zh-CN" class="lang-btn steam-pill active">简体中文</button>
+              <button type="button" data-lang="zh-TW" class="lang-btn steam-pill">繁體中文</button>
+              <button type="button" data-lang="en" class="lang-btn steam-pill">English</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column: FX Toggles + FOV / Sensitivity / Audio -->
+        <div class="space-y-3.5">
+          <div class="space-y-1">
+            <div class="font-semibold nocturne-gold mb-1" id="lblSetFx">电影特效开关 (Visual FX)</div>
+            <label class="fx-toggle"><span>SSR 实时镜面反射</span><input id="setFxSsr" type="checkbox" checked class="accent-amber-200 w-3.5 h-3.5 cursor-pointer" /></label>
+            <label class="fx-toggle"><span>SSAO 环境光遮蔽</span><input id="setFxSsao" type="checkbox" checked class="accent-amber-200 w-3.5 h-3.5 cursor-pointer" /></label>
+            <label class="fx-toggle"><span>体积神光 (God Rays)</span><input id="setFxGodRays" type="checkbox" checked class="accent-amber-200 w-3.5 h-3.5 cursor-pointer" /></label>
+            <label class="fx-toggle"><span>TAA 时间抗锯齿 + CAS</span><input id="setFxTaa" type="checkbox" checked class="accent-amber-200 w-3.5 h-3.5 cursor-pointer" /></label>
+            <label class="fx-toggle"><span>镜头雨滴折射</span><input id="setFxLensRain" type="checkbox" checked class="accent-amber-200 w-3.5 h-3.5 cursor-pointer" /></label>
+          </div>
+
+          <div class="space-y-2 pt-2 border-t border-white/10">
+            <div class="flex items-center justify-between gap-2">
+              <span id="lblSetFov" class="nocturne-muted">视野 FOV (55°–85°)</span>
+              <span id="setFovVal" class="font-mono nocturne-gold tabular-nums">62°</span>
+            </div>
+            <input id="setFovSlider" type="range" min="55" max="85" step="1" value="62" class="w-full accent-amber-200" />
+
+            <div class="flex items-center justify-between gap-2">
+              <span id="lblSetSens" class="nocturne-muted">鼠标灵敏度</span>
+              <span id="setSensVal" class="font-mono nocturne-gold tabular-nums">1.0x</span>
+            </div>
+            <input id="setSensSlider" type="range" min="0.4" max="2.2" step="0.1" value="1.0" class="w-full accent-amber-200" />
+
+            <div class="flex items-center justify-between gap-2">
+              <span id="lblSetVol" class="nocturne-muted">主音量</span>
+              <span id="setMasterVolVal" class="font-mono nocturne-gold tabular-nums">92%</span>
+            </div>
+            <input id="setMasterVol" type="range" min="0" max="1.2" step="0.02" value="0.92" class="w-full accent-amber-200" />
+
+            <div class="flex items-center justify-between gap-2">
+              <span id="lblSetRainVol" class="nocturne-muted">雨夜环境音</span>
+              <span id="setRainVolVal" class="font-mono nocturne-gold tabular-nums">100%</span>
+            </div>
+            <input id="setRainVol" type="range" min="0" max="1.5" step="0.05" value="1.0" class="w-full accent-amber-200" />
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- First-Person Center Reticle (hidden unless state.mode === 'firstperson') -->
+  <div id="fpReticle" class="hidden pointer-events-none fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-20 flex items-center justify-center">
+    <div class="w-3 h-3 rounded-full border border-slate-100/70 transition-all duration-150 flex items-center justify-center">
+      <div class="w-1 h-1 rounded-full bg-amber-100/85"></div>
+    </div>
+  </div>
+
+  <!-- Top-Left: Current Region Banner, Quality Selector, FX Drawer & Traversal/Camera Mode Pills -->
+  <div id="hudTopLeft" class="absolute top-3.5 left-3.5 z-20 flex flex-col gap-2 max-w-[calc(100vw-276px)]" style="max-width:calc(100vw - 268px);">
+    <div id="sandboxHeaderCard" class="nocturne-glass rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 shadow-xl">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span id="regionTitle" class="text-sm font-semibold tracking-wide nocturne-gold">月影主广场与钟楼</span>
+          <span id="indoorBadge" class="hidden text-xs font-medium px-1.5 py-0.5 rounded bg-amber-300/20 border border-amber-300/45 text-amber-200">室内</span>
+          <span id="fpsBadge" class="text-xs font-mono px-1.5 py-0.5 rounded bg-white/10 tabular-nums">60 FPS</span>
+        </div>
+        <div id="regionQuote" class="text-xs nocturne-muted truncate max-w-[440px]">为你弹奏萧邦的夜曲，纪念我死去的爱情</div>
+      </div>
+
+      <!-- Free-Roam Time-of-Day + Quality Selector + FX Settings Toggle -->
+      <div class="flex items-center gap-1.5 shrink-0 flex-wrap">
+        <div id="todHeaderBar" class="flex items-center gap-1 rounded-lg bg-black/35 p-0.5 border border-white/10" title="自由模式时段切换 (白天 / 黄昏 / 夜晚)">
+          <button data-tod="day" type="button" class="tod-btn px-2 py-0.5 rounded text-xs cursor-pointer transition border border-transparent">白天</button>
+          <button data-tod="dusk" type="button" class="tod-btn px-2 py-0.5 rounded text-xs cursor-pointer transition border border-transparent">黄昏</button>
+          <button data-tod="night" type="button" class="tod-btn px-2 py-0.5 rounded text-xs font-medium cursor-pointer transition border border-transparent active">夜晚</button>
+        </div>
+        <div class="flex items-center gap-1 rounded-lg bg-black/35 p-0.5 border border-white/10" title="渲染画质">
+          <button data-quality="medium" type="button" class="qual-btn px-2 py-0.5 rounded text-xs cursor-pointer transition border border-transparent">中</button>
+          <button data-quality="high" type="button" class="qual-btn px-2 py-0.5 rounded text-xs cursor-pointer transition border border-transparent">高</button>
+          <button data-quality="ultra" type="button" class="qual-btn px-2 py-0.5 rounded text-xs font-medium cursor-pointer transition border border-transparent">极致 3A</button>
+        </div>
+        <button id="btnToggleFx" type="button" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white/10 hover:bg-white/15 border border-white/15 cursor-pointer transition whitespace-nowrap" title="展开画质与电影特效面板 (G)">
+          画质与特效 (G) ▾
+        </button>
+      </div>
+    </div>
+
+    <!-- Traversal & Camera Mode Bar + Main Menu & Story Actions -->
+    <div id="sandboxModeBar" class="flex flex-wrap items-center gap-1">
+      <button id="btnFreePause" type="button" class="nocturne-glass px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-amber-300/45 text-amber-100 hover:border-amber-200/80 cursor-pointer transition" title="暂停游戏 · 存档与设置 (Esc)">
+        ⏸ 暂停
+      </button>
+      <button id="btnOpenMainMenu" type="button" class="nocturne-glass px-2.5 py-1.5 rounded-lg text-xs font-semibold nocturne-gold hover:border-amber-200/60 cursor-pointer transition" title="返回 Steam 主菜单">
+        ☰ 主菜单
+      </button>
+      <button id="btnStartStoryMode" type="button" class="nocturne-glass px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-rose-400/45 text-rose-100 cursor-pointer transition">
+        🩸 开启剧情模式：十一月凶影
+      </button>
+      <button id="btnSummonKiller" type="button" class="hidden nocturne-glass px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-rose-400/45 text-rose-200 hover:bg-rose-400/20 cursor-pointer transition" title="立即在附近暗巷召唤十一月送葬人展开追猎">
+        💀 立即召唤凶影追猎
+      </button>
+      <button data-mode="walk" type="button" class="mode-btn nocturne-glass px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition">
+        黑色大衣漫步 (1)
+      </button>
+      <button id="btnFirstPerson" data-mode="firstperson" type="button" class="mode-btn nocturne-glass px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition">
+        第一人称漫步 (F)
+      </button>
+      <button data-mode="raven" type="button" class="mode-btn nocturne-glass px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition">
+        化身夜鸦翱翔 (V)
+      </button>
+      <button id="btnStealth" type="button" class="nocturne-glass px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition" title="熄灭提灯并下蹲潜行，凶影视距骤降 85% (X)">
+        熄灯潜行 (X)
+      </button>
+      <button data-mode="tram" type="button" class="mode-btn nocturne-glass px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition">
+        搭乘午夜电车 (T)
+      </button>
+      <button data-mode="gondola" type="button" class="mode-btn nocturne-glass px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition">
+        搭乘黑木窄舟 (B)
+      </button>
+      <button data-mode="cinema" type="button" class="mode-btn nocturne-glass px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition">
+        MV 导演巡礼 (C)
+      </button>
+      <button id="btnPhotoShot" type="button" class="nocturne-glass px-2.5 py-1.5 rounded-lg text-xs nocturne-gold hover:border-amber-200/60 cursor-pointer transition" title="保存高清 PNG 摄影截图 (P)">
+        实景摄影 (P)
+      </button>
+      <button id="btnHideHud" type="button" class="nocturne-glass px-2.5 py-1.5 rounded-lg text-xs nocturne-muted hover:text-white cursor-pointer transition">
+        纯净视野 (H)
+      </button>
+    </div>
+
+    <!-- Collapsible Quest Objective Tracker (U / auto-hides when #fxDrawer opens) -->
+    <div id="questTracker" class="hidden nocturne-glass rounded-xl px-3.5 py-2 w-[min(388px,calc(100vw-268px))] shadow-xl transition-all duration-200" style="width:min(388px, calc(100vw - 268px));">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5 min-w-0" style="flex:1 1 auto; overflow:hidden;">
+          <span id="questActBadge" class="text-xs font-semibold px-2 py-0.5 rounded-md bg-amber-300/20 border border-amber-300/45 text-amber-200 shrink-0 whitespace-nowrap">夜的第一章</span>
+          <span id="questTitleText" class="text-xs font-semibold tracking-wide nocturne-gold truncate" style="min-width:0;">黄昏城门与黑绒马车</span>
+        </div>
+        <div class="flex items-center gap-1 shrink-0" style="flex:0 0 auto;">
+          <button id="btnQuestPingTracker" type="button" class="px-2 py-0.5 rounded text-xs bg-amber-300/20 hover:bg-amber-300/30 border border-amber-300/50 text-amber-100 cursor-pointer transition whitespace-nowrap" title="亮标地图并释放 3D 寻路指引 (Q)">
+            🧭 [Q] 指引
+          </button>
+          <button id="btnOpenJournal" type="button" class="px-2 py-0.5 rounded text-xs bg-white/10 hover:bg-white/15 border border-white/15 cursor-pointer transition whitespace-nowrap" title="打开手稿线索与信物日志 (J / Tab)">
+            手稿(J)<span id="journalNewBadge" class="hidden" style="margin-left:3px; padding:0 4px; border-radius:9999px; background:#f59e0b; color:#090c14; font-weight:700; font-size:10px;">+1</span>
+          </button>
+          <button id="btnToggleQuest" type="button" class="px-1.5 py-0.5 rounded text-xs bg-white/10 hover:bg-white/15 border border-white/15 cursor-pointer transition" title="折叠/展开任务追踪 (U)">
+            ▾
+          </button>
+        </div>
+      </div>
+      <div id="questBody" class="mt-1.5 space-y-1">
+        <div class="flex items-start justify-between gap-2">
+          <div id="questObjText" class="text-xs text-slate-100 leading-snug" style="min-width:0; flex:1 1 auto;">前往北境城门，与卫队长洛伦佐核验入城</div>
+          <span id="questDistTag" class="text-xs font-mono shrink-0 tabular-nums whitespace-nowrap px-1.5 py-0.5 rounded" style="background:rgba(243,201,139,0.12); border:1px solid rgba(243,201,139,0.28); color:#fde68a; font-size:11px;"></span>
+        </div>
+        <div id="questHintText" class="text-xs nocturne-muted leading-snug">按 [Q] 可亮标地图并开启 3D 寻路指引。</div>
+      </div>
+    </div>
+
+    <!-- Collapsible AAA Graphics & Cinema FX Drawer (G) -->
+    <div id="fxDrawer" class="hidden nocturne-glass rounded-xl p-2.5 w-80 space-y-1.5 text-xs shadow-2xl">
+      <div class="flex items-center justify-between border-b border-white/10 pb-1.5">
+        <span class="font-semibold tracking-wider nocturne-gold">3A 渲染与电影特效</span>
+        <span id="engineStatsBadge" class="font-mono text-xs nocturne-muted tabular-nums">ULTRA</span>
+      </div>
+      <div class="space-y-0">
+        <label class="fx-toggle">
+          <span>TAA 时间抗锯齿 + CAS 锐化</span>
+          <input id="fxTaa" type="checkbox" checked class="accent-amber-200 w-3.5 h-3.5 cursor-pointer" />
+        </label>
+        <label class="fx-toggle">
+          <span>POM 石板浮雕 (视差遮蔽)</span>
+          <input id="fxPom" type="checkbox" checked class="accent-amber-200 w-3.5 h-3.5 cursor-pointer" />
+        </label>
+        <label class="fx-toggle">
+          <span>SSAO 接触阴影 (环境遮蔽)</span>
+          <input id="fxSsao" type="checkbox" checked class="accent-amber-200 w-3.5 h-3.5 cursor-pointer" />
+        </label>
+        <label class="fx-toggle">
+          <span>屏幕空间精细接触阴影</span>
+          <input id="fxContactShadows" type="checkbox" checked class="accent-amber-200 w-3.5 h-3.5 cursor-pointer" />
+        </label>
+        <label class="fx-toggle">
+          <span>SSR 实时镜面反射 (大理石/积水)</span>
+          <input id="fxSsr" type="checkbox" checked class="accent-amber-200 w-3.5 h-3.5 cursor-pointer" />
+        </label>
+        <label class="fx-toggle">
+          <span>体积月光丁达尔 (阴影光束)</span>
+          <input id="fxGodRays" type="checkbox" checked class="accent-amber-200 w-3.5 h-3.5 cursor-pointer" />
+        </label>
+        <label class="fx-toggle">
+          <span>室内外自动曝光适应 (HDR)</span>
+          <input id="fxAutoExposure" type="checkbox" checked class="accent-amber-200 w-3.5 h-3.5 cursor-pointer" />
+        </label>
+        <label class="fx-toggle">
+          <span>镜头雨滴折射 (边缘水珠)</span>
+          <input id="fxLensRain" type="checkbox" checked class="accent-amber-200 w-3.5 h-3.5 cursor-pointer" />
+        </label>
+        <label class="fx-toggle">
+          <span>电影级宽银幕泛光 (Bloom)</span>
+          <input id="fxBloom" type="checkbox" checked class="accent-amber-200 w-3.5 h-3.5 cursor-pointer" />
+        </label>
+      </div>
+      <!-- Retina Render Scale Selector -->
+      <div class="pt-1.5 border-t border-white/10 space-y-1">
+        <div class="flex items-center justify-between">
+          <span class="font-semibold tracking-wider nocturne-gold">Retina 渲染分辨率</span>
+          <span id="rscaleBadge" class="font-mono text-xs nocturne-muted tabular-nums">自适应 60帧</span>
+        </div>
+        <div class="grid grid-cols-3 gap-1">
+          <button type="button" data-rscale="auto" class="rscale-btn active">自适应 60帧</button>
+          <button type="button" data-rscale="quality" class="rscale-btn">画质 1.45x</button>
+          <button type="button" data-rscale="native2x" class="rscale-btn">原生 2x</button>
+        </div>
+      </div>
+      <!-- Time-of-Day Director Selector -->
+      <div class="pt-1.5 border-t border-white/10 space-y-1.5">
+        <div class="flex items-center justify-between">
+          <span class="font-semibold tracking-wider nocturne-gold">诺克维亚天时昼夜</span>
+          <span id="todStateBadge" class="text-xs nocturne-muted">夜晚</span>
+        </div>
+        <div class="grid grid-cols-3 gap-1">
+          <button type="button" data-tod="day" class="tod-pill steam-pill">白天</button>
+          <button type="button" data-tod="dusk" class="tod-pill steam-pill">黄昏</button>
+          <button type="button" data-tod="night" class="tod-pill steam-pill active">夜晚</button>
+        </div>
+      </div>
+      <!-- Weather Director Selector -->
+      <div class="pt-1.5 border-t border-white/10 space-y-1.5">
+        <div class="flex items-center justify-between">
+          <span class="font-semibold tracking-wider nocturne-gold">诺克维亚五象天气</span>
+          <span id="weatherStateBadge" class="text-xs nocturne-muted">十一月夜雨</span>
+        </div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button type="button" data-weather="clear_sky" class="weather-pill">晴朗微风</button>
+          <button type="button" data-weather="rain_mist" class="weather-pill active">十一月夜雨</button>
+          <button type="button" data-weather="thunder_tempest" class="weather-pill">午夜雷暴</button>
+          <button type="button" data-weather="venetian_fog" class="weather-pill">雾城寒霭</button>
+          <button type="button" data-weather="moonlit_petals" class="weather-pill">雨霁月华</button>
+        </div>
+        <button id="btnTestLightning" type="button" class="w-full px-2.5 py-1 rounded-lg bg-sky-300/15 hover:bg-sky-300/25 border border-sky-300/35 text-sky-200 font-medium text-xs cursor-pointer transition">
+          ⚡ 触发尖塔闪电与空间雷鸣
+        </button>
+      </div>
+      <div class="pt-1.5 border-t border-white/10 flex items-center justify-between gap-2">
+        <button id="btnDrawerPhoto" type="button" class="flex-1 px-2.5 py-1.5 rounded-lg bg-amber-200/90 text-slate-950 hover:bg-amber-100 font-semibold text-xs cursor-pointer transition">
+          保存高清 PNG 截图 (P)
+        </button>
+      </div>
+      <div id="engineDetailLine" class="font-mono text-xs nocturne-muted tabular-nums truncate">
+        WebGL2 · 4096 Shadow · HDR
+      </div>
+    </div>
+  </div>
+
+  <!-- Top-Right: Collapsible Interactive Radar Mini-Map ([M] toggle) & Fast-Travel Drawer -->
+  <div id="hudTopRight" class="absolute top-3.5 right-3.5 z-20 flex flex-col items-end gap-2">
+    <div class="flex items-center gap-1.5">
+      <button id="btnStoryEscMenu" type="button" class="hidden nocturne-glass px-3 py-1.5 rounded-full text-xs font-semibold border border-amber-300/50 text-amber-100 hover:border-amber-200 hover:bg-amber-300/15 cursor-pointer shadow-xl transition" title="暂停游戏 · 保存/读取存档与设置 (Esc)">
+        ⏸ 暂停 [Esc]
+      </button>
+      <button id="btnMinimapCollapsed" type="button" class="hidden nocturne-glass px-3 py-1.5 rounded-full text-xs font-semibold nocturne-gold hover:border-amber-200/60 cursor-pointer shadow-xl transition" title="展开雷达地图与地标传送 (M)">
+        🗺 地图 [M]
+      </button>
+    </div>
+
+    <div id="minimapWrap" class="flex flex-col items-end gap-2">
+      <div id="minimapCard" class="nocturne-glass rounded-xl p-2 shadow-xl" style="width:210px;">
+        <div class="flex items-center justify-between gap-1 text-xs px-0.5 pb-1">
+          <span class="font-semibold tracking-wide nocturne-gold whitespace-nowrap">诺克维亚图</span>
+          <div class="flex items-center gap-1 shrink-0">
+            <span id="coordReadout" class="font-mono tabular-nums nocturne-muted" style="font-size:10px;">(-3,32)</span>
+            <button id="btnOpenFullMap" type="button" class="px-1.5 py-0.5 rounded bg-amber-300/15 hover:bg-amber-300/25 border border-amber-300/35 text-amber-200 cursor-pointer transition whitespace-nowrap" style="font-size:11px;" title="展开全屏诺克维亚详图 (M)">详图[M]</button>
+            <button id="btnMinimapClose" type="button" class="px-1 py-0.5 rounded bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer transition" style="font-size:11px;" title="折叠小地图">✕</button>
+          </div>
+        </div>
+        <canvas id="minimapCanvas" width="200" height="200" class="block rounded-lg cursor-pointer" style="width:192px; height:192px; margin:0 auto;"></canvas>
+        <div id="minimapFooterHint" class="nocturne-muted text-center pt-1 whitespace-nowrap" style="font-size:11px; line-height:1.25; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">[M] 诺克维亚详图 · [Q] 寻路指引</div>
+      </div>
+
+      <button id="btnToggleLandmarks" type="button" class="nocturne-glass px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer hover:border-amber-200/50 transition">
+        地标与暗巷传送 ▾
+      </button>
+      <div id="landmarkDrawer" class="hidden nocturne-glass rounded-xl p-2 w-60 space-y-1 text-xs shadow-2xl"></div>
+    </div>
+  </div>
+
+  <!-- Center-Lower Non-Overlapping Prompt Stack (Heartbeat + Held Item + Audio Unlock Pill + [E] Interaction + Toast) -->
+  <div id="centerPrompts" class="pointer-events-none absolute bottom-36 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-2 max-w-[92vw]">
+    <div id="heartbeatBadge" class="hidden px-3 py-1 rounded-full text-xs font-mono font-semibold bg-rose-950/70 border border-rose-400/45 text-rose-200 shadow-lg tabular-nums"></div>
+    <button id="heldItemSlot" type="button" class="hidden pointer-events-auto nocturne-glass px-3 py-1 rounded-full text-xs text-amber-200 border border-amber-300/35 hover:border-amber-200/60 cursor-pointer shadow-lg transition">
+      <span id="heldItemLabel"></span>
+    </button>
+    <div id="toastBanner" class="hidden nocturne-glass px-3.5 py-1.5 rounded-full text-xs nocturne-gold shadow-lg transition-opacity duration-300"></div>
+
+    <div id="introOverlay" class="pointer-events-auto transition-opacity duration-500">
+      <button id="btnEnterWorld" type="button" class="px-4 py-2 rounded-full text-xs font-semibold tracking-wider bg-amber-200/95 text-slate-950 hover:bg-amber-100 transition shadow-2xl cursor-pointer flex items-center gap-2">
+        <span>▶ 点击任意处奏响《夜曲 - 周杰伦》实录原声</span>
+        <span id="audioLoadState" class="font-mono text-xs opacity-80">(《夜曲》原声已内嵌)</span>
+      </button>
+    </div>
+
+    <div id="interactPrompt" class="hidden pointer-events-auto nocturne-glass px-4 py-1.5 rounded-full text-xs font-medium flex items-center gap-2 cursor-pointer shadow-lg hover:border-amber-200/60 transition">
+      <span class="px-1.5 py-0.5 rounded bg-amber-200 text-slate-950 font-mono font-bold">E</span>
+      <span id="interactText">在月光下抚琴 · 唤醒漫天凋零白玫瑰</span>
+    </div>
+  </div>
+
+  <!-- Center-Bottom Floating Cinema Synchronized Lyrics -->
+  <div id="lyricBox" class="pointer-events-none absolute bottom-[74px] left-4 right-4 z-20 text-center space-y-0.5">
+    <div id="lyricCurrent" class="text-base sm:text-xl font-medium tracking-widest text-slate-50 lyric-glow transition-all duration-300">
+      为你弹奏肖邦的夜曲 纪念我死去的爱情
+    </div>
+    <div id="lyricNext" class="text-xs sm:text-sm tracking-wider nocturne-muted lyric-glow">
+      跟夜风一样的声音 心碎得很好听
+    </div>
+  </div>
+
+  <!-- Bottom Sleek 《夜曲》 Audio Player & 48-Bar Live FFT Spectrum -->
+  <footer id="hudBottom" class="absolute bottom-3 left-3.5 right-3.5 z-20 nocturne-glass rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-3 shadow-2xl">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <button id="btnPlayPause" type="button" class="w-8 h-8 rounded-full bg-amber-200/95 text-slate-950 hover:bg-amber-100 flex items-center justify-center font-bold text-xs cursor-pointer shrink-0 transition">
+        ▶
+      </button>
+      <div class="min-w-0">
+        <div class="text-xs font-semibold truncate">
+          夜曲 — 周杰伦 <span class="nocturne-muted font-normal">· 十一月的萧邦 (《夜曲》原声实录)</span>
+        </div>
+        <div class="flex items-center gap-2 text-xs font-mono tabular-nums nocturne-muted">
+          <span id="timeCur">00:00</span>
+          <input id="seekBar" type="range" min="0" max="225.0" step="0.1" value="0" class="w-28 sm:w-48 accent-amber-200" />
+          <span id="timeDur">03:45</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 48-Bar Live FFT Spectrum Strip -->
+    <canvas id="fftCanvas" width="216" height="34" class="w-[168px] sm:w-[216px] h-[34px] block rounded-md bg-black/35 border border-white/10"></canvas>
+
+    <!-- Weather / Rose Petal Intensity & Volume -->
+    <div class="hud-sliders-row items-center gap-3 text-xs">
+      <label class="flex items-center gap-1.5 nocturne-muted">
+        <span>夜雨花瓣</span>
+        <input id="slWeather" type="range" min="0.1" max="1.0" step="0.02" value="0.82" class="w-20 accent-amber-200" />
+      </label>
+      <label class="flex items-center gap-1.5 nocturne-muted">
+        <span>音量</span>
+        <input id="slVol" type="range" min="0" max="1.2" step="0.02" value="0.92" class="w-20 accent-amber-200" />
+      </label>
+    </div>
+  </footer>
+
+  <!-- Floating Restore HUD button when Pure Photo Mode (H) is active -->
+  <button id="btnShowHud" type="button" class="hidden absolute top-3.5 right-3.5 z-30 nocturne-glass px-3 py-1.5 rounded-lg text-xs cursor-pointer">
+    显示界面 (H)
+  </button>
+
+  <!-- Auto-Save Indicator Pill -->
+  <div id="autoSaveBadge" class="hidden">
+    <span>💾</span>
+    <span id="autoSaveBadgeText">已自动存档</span>
+  </div>
+
+  <!-- Dedicated In-Game Pause & Save/Load Overlay Modal (⏸ / Esc) -->
+  <div id="pauseMenuModal" class="hidden">
+    <div class="nocturne-glass rounded-2xl w-full p-6 shadow-2xl border border-amber-200/35 flex flex-col gap-4" style="max-width:440px;">
+      <div class="border-b border-white/10 pb-3">
+        <div style="font-size:11px; letter-spacing:0.24em; color:#f3c98b; font-family:ui-monospace,monospace;">GAME PAUSED · 世界时间已冻结</div>
+        <h2 class="serif-title text-xl font-bold nocturne-gold mt-1">⏸ 游戏已暂停</h2>
+        <div id="pauseModeSubtitle" class="text-xs text-slate-300 mt-1">剧情模式 · 追逃与时间已完全静止</div>
+      </div>
+
+      <div id="pauseSaveInfoCard" class="rounded-xl bg-black/40 border border-white/10 p-3 space-y-1 text-xs">
+        <div class="flex items-center justify-between">
+          <span class="font-semibold text-amber-200">当前进度与存档状态</span>
+          <span id="pauseSaveStatusTag" class="font-mono text-emerald-300">自动存档就绪</span>
+        </div>
+        <div id="pauseProgressMeta" class="text-slate-200 leading-relaxed">夜的第一章 · 线索 0/12</div>
+        <div id="pauseLastSaveText" class="text-slate-400 font-mono" style="font-size:11px;">尚未生成本地存档</div>
+      </div>
+
+      <div class="flex flex-col gap-2">
+        <button id="btnPauseResume" type="button" class="pause-action-btn primary-resume">
+          <span>▶ 继续游戏</span>
+          <span class="text-xs font-mono opacity-80">Esc</span>
+        </button>
+        <button id="btnPauseSaveNow" type="button" class="pause-action-btn">
+          <span>💾 立即保存进度</span>
+          <span class="text-xs font-mono text-emerald-300">本地存档</span>
+        </button>
+        <button id="btnPauseLoadLast" type="button" class="pause-action-btn">
+          <span>📂 读取上次存档</span>
+          <span id="pauseLoadBtnHint" class="text-xs font-mono text-amber-200/85">恢复进度</span>
+        </button>
+        <button id="btnPauseSettings" type="button" class="pause-action-btn">
+          <span>⚙ 游戏设置</span>
+          <span class="text-xs font-mono opacity-70">画质 / 音量 / 帧率</span>
+        </button>
+        <button id="btnPauseExitMenu" type="button" class="pause-action-btn" style="border-color:rgba(251,113,133,0.35);">
+          <span>🏠 保存并返回主菜单</span>
+          <span class="text-xs font-mono text-rose-200/85">自动保存</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full-Screen Interactive Noctavia Cartography Map Modal ([M]) -->
+  <div id="fullMapModal" class="hidden">
+    <div class="nocturne-glass rounded-2xl w-full flex flex-col p-4 shadow-2xl border border-amber-200/35 gap-3" style="max-width:1040px; height:86vh;">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5 shrink-0">
+        <div>
+          <h2 class="serif-title text-base font-semibold tracking-wider nocturne-gold">诺克维亚水城详图 · NOCTAVIA CARTOGRAPHY</h2>
+          <p id="fullMapSubtitle" class="text-xs nocturne-muted mt-0.5">滚轮缩放 · 拖拽平移 · 左键放置蓝色标记 · 按 [Q] 亮标寻路</p>
+        </div>
+        <div class="flex items-center gap-1.5 text-xs">
+          <button id="btnMapZoomOut" type="button" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 cursor-pointer">－</button>
+          <span id="fullMapZoomLabel" class="font-mono tabular-nums px-1.5 nocturne-gold">100%</span>
+          <button id="btnMapZoomIn" type="button" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 cursor-pointer">＋</button>
+          <button id="btnMapCenter" type="button" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 cursor-pointer">居中玩家</button>
+          <button id="btnMapClearPin" type="button" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 cursor-pointer">清除标记</button>
+          <button id="btnCloseFullMap" type="button" class="px-3 py-1 rounded-lg bg-amber-300/20 hover:bg-amber-300/30 border border-amber-300/45 text-amber-100 font-semibold cursor-pointer">关闭 (M / Esc)</button>
+        </div>
+      </div>
+      <div class="relative flex-1 min-h-0 rounded-xl overflow-hidden border border-amber-200/20 bg-black/50">
+        <canvas id="fullMapCanvas" width="960" height="600" class="w-full h-full block cursor-grab active:cursor-grabbing"></canvas>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-3 text-xs nocturne-muted shrink-0 px-1">
+        <div class="flex flex-wrap items-center gap-4">
+          <span class="flex items-center gap-1.5"><span style="width:9px;height:9px;border-radius:9999px;background:#60a5fa;display:inline-block;"></span>当前位置</span>
+          <span class="flex items-center gap-1.5"><span style="width:9px;height:9px;transform:rotate(45deg);background:#fde047;display:inline-block;"></span>当前任务目标</span>
+          <span class="flex items-center gap-1.5"><span style="width:16px;height:2px;background:#f3c98b;display:inline-block;"></span>黄金街巷路线</span>
+          <span class="flex items-center gap-1.5"><span style="width:9px;height:9px;border-radius:9999px;background:#38bdf8;border:1px solid #fff;display:inline-block;"></span>自定义蓝标</span>
+          <span class="flex items-center gap-1.5"><span style="width:9px;height:9px;border-radius:2px;background:#cbd5e1;display:inline-block;"></span>诺克维亚地标</span>
+        </div>
+        <span id="fullMapHoverInfo" class="font-mono tabular-nums text-amber-200/90"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Diegetic NPC Dialogue Modal (bottom-center above cinematic letterbox) -->
+  <div id="dialogueModal" class="hidden fixed left-1/2 -translate-x-1/2 z-40 nocturne-glass rounded-2xl p-4 shadow-2xl border border-amber-200/35" style="bottom:68px; width:min(700px, calc(100vw - 28px));">
+    <div class="flex items-start justify-between gap-3 border-b border-white/10 pb-2.5">
+      <div class="flex items-center gap-3 min-w-0">
+        <div id="dlgCrest" class="px-2.5 py-1 rounded-lg bg-amber-300/15 border border-amber-300/40 text-amber-200 text-xs font-semibold shrink-0">圣器钥环</div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span id="dlgSpeaker" class="text-sm font-semibold nocturne-gold">巴尔达萨雷</span>
+            <span id="dlgRole" class="text-xs nocturne-muted">老圣器监护人</span>
+            <span id="dlgMoodBadge" class="hidden text-xs px-1.5 py-0.5 rounded bg-white/10 text-amber-100"></span>
+            <span id="dlgVoiceDot" class="hidden text-xs text-amber-200 font-mono">♪ English Voice</span>
+          </div>
+          <div id="dlgLocation" class="text-xs nocturne-muted truncate">圣诺克大教堂 · 祭坛</div>
+        </div>
+      </div>
+      <button id="btnCloseDialogue" type="button" class="px-2.5 py-1 rounded-lg text-xs bg-white/10 hover:bg-white/15 border border-white/15 cursor-pointer shrink-0">
+        关闭 (Esc)
+      </button>
+    </div>
+    <p id="dlgText" class="mt-3 text-sm leading-relaxed text-slate-100" style="min-height:44px;"></p>
+    <div id="dlgChoices" class="mt-3 flex flex-col gap-1.5"></div>
+    <div class="mt-2.5 pt-2 border-t border-white/10 flex items-center justify-between text-xs nocturne-muted">
+      <span>按 [1]/[2]/[3] 选择对话 · [E] 继续</span>
+      <span>[Esc] 关闭对话</span>
+    </div>
+  </div>
+
+  <!-- Clues & Collectibles Journal Modal (J / Tab) -->
+  <div id="journalModal" class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+    <div class="nocturne-glass rounded-2xl w-full max-w-4xl max-h-[84vh] flex flex-col p-5 shadow-2xl border border-amber-200/25">
+      <div class="flex items-center justify-between border-b border-white/10 pb-3 shrink-0">
+        <div>
+          <h2 class="text-base font-semibold tracking-wider nocturne-gold">《十一月的萧邦》手稿线索与信物志</h2>
+          <p class="text-xs nocturne-muted mt-0.5">失落夜曲手稿调查记录 · 按 [J] / [Tab] / [Esc] 关闭</p>
+        </div>
+        <button id="btnCloseJournal" type="button" class="px-3 py-1 rounded-lg text-xs bg-white/10 hover:bg-white/15 border border-white/15 cursor-pointer">
+          返回夜色 (Esc)
+        </button>
+      </div>
+      <div class="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4 overflow-y-auto pr-1">
+        <div class="space-y-4">
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-semibold tracking-wider nocturne-gold">已收集手稿证物</span>
+              <span id="journalClueCount" class="text-xs font-mono nocturne-muted">0 / 6</span>
+            </div>
+            <div id="journalCluesList" class="space-y-2 text-xs"></div>
+          </div>
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-semibold tracking-wider text-amber-200">珍贵信物</span>
+              <span id="journalKeepsakeCount" class="text-xs font-mono nocturne-muted">0 / 1</span>
+            </div>
+            <div id="journalKeepsakesList" class="space-y-2 text-xs"></div>
+          </div>
+        </div>
+        <div class="space-y-3">
+          <div class="rounded-xl bg-black/35 border border-white/10 p-3 space-y-1">
+            <div class="text-xs font-semibold nocturne-gold">当前调查章回</div>
+            <div id="journalActTitle" class="text-sm font-semibold text-slate-100"></div>
+            <div id="journalActObjective" class="text-xs text-slate-200 leading-relaxed"></div>
+            <div id="journalActHint" class="text-xs nocturne-muted leading-relaxed"></div>
+          </div>
+          <div>
+            <div class="text-xs font-semibold tracking-wider nocturne-gold mb-2">夜的七章 · 调查案卷进度</div>
+            <div id="journalActsList" class="space-y-1.5 text-xs"></div>
+          </div>
+          <div id="journalReplaySection" class="hidden space-y-2.5 pt-2 border-t border-white/10">
+            <div class="text-xs font-semibold tracking-wider nocturne-gold">夜的第七章重温与机关演练</div>
+            <button id="btnJournalReplayFinale" type="button" class="w-full px-3 py-2 rounded-xl bg-amber-300/20 hover:bg-amber-300/30 border border-amber-300/45 text-amber-100 text-xs font-semibold cursor-pointer transition text-center">
+              🎬 重温「夜的第七章」天使碑终场演出
+            </button>
+            <div class="grid grid-cols-2 gap-2">
+              <button id="btnPracticeTimeCipher" data-practice-puzzle="time_cipher" type="button" class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 text-xs text-slate-100 cursor-pointer transition">怀表密码</button>
+              <button id="btnPracticeParchment" data-practice-puzzle="parchment_reader" type="button" class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 text-xs text-slate-100 cursor-pointer transition">烛火密信</button>
+              <button id="btnPracticeRose" data-practice-puzzle="rose_mechanism" type="button" class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 text-xs text-slate-100 cursor-pointer transition">星盘玫瑰</button>
+              <button id="btnPracticePiano" data-practice-puzzle="piano_motif" type="button" class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 text-xs text-slate-100 cursor-pointer transition">肖邦钢琴</button>
+            </div>
+            <button id="btnJournalResetStory" type="button" class="w-full px-3 py-1.5 rounded-lg bg-rose-400/10 hover:bg-rose-400/20 border border-rose-300/30 text-rose-200 text-xs cursor-pointer transition">
+              重置主线剧情
+            </button>
+            <div id="journalResetConfirmBox" class="hidden rounded-xl bg-rose-950/50 border border-rose-300/35 p-2.5 space-y-2 text-xs">
+              <div class="text-rose-100 leading-relaxed">确认重置《夜的七章》凶影调查剧情？已收集的证物与银质白玫瑰怀表信物将清空并回到「夜的第一章」北城门哨卡。</div>
+              <div class="flex items-center justify-end gap-2">
+                <button id="btnJournalResetCancel" type="button" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 text-slate-200 cursor-pointer transition">取消</button>
+                <button id="btnJournalResetConfirm" type="button" class="px-2.5 py-1 rounded-lg bg-rose-500/80 hover:bg-rose-500 text-white font-semibold cursor-pointer transition">确认重置</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Shared Interactive Environmental Puzzle Modal -->
+  <div id="puzzleModal" class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
+    <div class="nocturne-glass rounded-2xl w-full max-w-3xl max-h-[88vh] overflow-y-auto p-5 shadow-2xl border border-amber-200/30 space-y-3">
+      <div class="flex items-start justify-between gap-3 border-b border-white/10 pb-2.5">
+        <div class="min-w-0">
+          <h3 id="puzzleTitle" class="text-base font-semibold tracking-wider nocturne-gold">机关解谜</h3>
+          <p id="puzzleSubtitle" class="text-xs nocturne-muted mt-0.5"></p>
+        </div>
+        <button id="btnClosePuzzle" type="button" class="px-3 py-1 rounded-lg text-xs bg-white/10 hover:bg-white/15 border border-white/15 cursor-pointer shrink-0">
+          收起 (Esc)
+        </button>
+      </div>
+
+      <div id="puzzleHint" class="rounded-xl bg-amber-300/10 border border-amber-300/25 px-3 py-2 text-xs text-amber-100 leading-relaxed"></div>
+
+      <!-- 1. Watchmaker Time-Cipher (Victorian Skeleton Pocket Watch Canvas) -->
+      <div id="puzzleTimeCipher" class="hidden space-y-3">
+        <div class="flex flex-col md:flex-row items-center gap-4 rounded-xl bg-black/40 border border-white/10 p-3.5">
+          <canvas id="cipherWatchCanvas" width="420" height="300" class="w-full max-w-[420px] aspect-[420/300] block rounded-xl border border-amber-300/25 bg-black/50 cursor-grab active:cursor-grabbing shrink-0" style="touch-action:none;"></canvas>
+          <div class="flex-1 w-full space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div id="cipherReadout" class="text-xl font-mono font-bold tracking-widest nocturne-gold tabular-nums">00 : 00 : 00</div>
+              <button id="btnCipherHint" type="button" class="px-2.5 py-1 rounded-lg text-xs bg-amber-300/15 hover:bg-amber-300/25 border border-amber-300/40 text-amber-200 cursor-pointer transition shrink-0">提示</button>
+            </div>
+            <div id="cipherHintDrawer" class="hidden rounded-lg bg-amber-300/10 border border-amber-300/30 px-2.5 py-1.5 text-xs text-amber-100">
+              十一月第七夜 · 钟楼停摆时刻：<span class="font-mono font-bold text-amber-200">11 : 07 : 21</span>
+            </div>
+            <div class="text-xs nocturne-muted leading-snug">
+              拖拽表盘三枚表针或微调下方步进刻度，校准黄铜游丝怀表。
+            </div>
+            <div class="space-y-2 text-xs">
+              <div class="flex items-center gap-2">
+                <span class="w-14 nocturne-muted shrink-0">时针 (时)</span>
+                <button type="button" data-dial="hour" data-delta="-1" class="cipher-step px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 cursor-pointer">-</button>
+                <input id="cipherHour" type="range" min="0" max="23" value="0" class="flex-1 accent-amber-200" />
+                <button type="button" data-dial="hour" data-delta="1" class="cipher-step px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 cursor-pointer">+</button>
+                <span id="cipherHourVal" class="w-7 text-right font-mono tabular-nums">00</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="w-14 nocturne-muted shrink-0">分针 (分)</span>
+                <button type="button" data-dial="minute" data-delta="-1" class="cipher-step px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 cursor-pointer">-</button>
+                <input id="cipherMinute" type="range" min="0" max="59" value="0" class="flex-1 accent-amber-200" />
+                <button type="button" data-dial="minute" data-delta="1" class="cipher-step px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 cursor-pointer">+</button>
+                <span id="cipherMinVal" class="w-7 text-right font-mono tabular-nums">00</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="w-14 nocturne-muted shrink-0">秒针 (余韵)</span>
+                <button type="button" data-dial="second" data-delta="-1" class="cipher-step px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 cursor-pointer">-</button>
+                <input id="cipherSecond" type="range" min="0" max="59" value="0" class="flex-1 accent-amber-200" />
+                <button type="button" data-dial="second" data-delta="1" class="cipher-step px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 cursor-pointer">+</button>
+                <span id="cipherSecVal" class="w-7 text-right font-mono tabular-nums">00</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <button id="btnCipherConfirm" type="button" class="w-full py-2 rounded-xl bg-amber-200/95 text-slate-950 hover:bg-amber-100 font-semibold text-xs cursor-pointer transition">
+          校准黄铜怀表并鸣响钟声
+        </button>
+      </div>
+
+      <!-- 2. Candlelight Parchment Reader (High-DPI Deckle-Edge Parchment & Thermal Candle Canvas) -->
+      <div id="puzzleParchmentReader" class="hidden space-y-3">
+        <div class="flex items-center justify-between text-xs nocturne-muted">
+          <span>在羊皮纸上移动烛火烘烤加热，唤醒三处隐形银墨火漆印</span>
+          <span id="parchmentProgress" class="font-mono nocturne-gold tabular-nums">已显影 0 / 3</span>
+        </div>
+        <div id="parchmentStage" class="relative rounded-xl overflow-hidden border border-amber-300/35 bg-black/55">
+          <canvas id="parchmentCanvas" width="680" height="260" class="w-full aspect-[680/260] block cursor-crosshair" style="touch-action:none;"></canvas>
+        </div>
+        <div id="parchmentVerses" class="rounded-xl bg-black/35 border border-white/10 p-3 space-y-1 text-xs text-amber-100 min-h-[60px]"></div>
+      </div>
+
+      <!-- 3. Conservatory White-Rose Lunar Prism Astrolabe (High-DPI 3-Ring & 16-Petal Rose Canvas) -->
+      <div id="puzzleRoseMechanism" class="hidden space-y-3">
+        <div class="flex items-center justify-between text-xs">
+          <span class="nocturne-muted">旋转三重银月棱镜星盘环并锁定中央白玫瑰焦环，令十六瓣白玫瑰次第绽放</span>
+          <div class="flex items-center gap-2 shrink-0">
+            <span id="roseProgress" class="font-mono nocturne-gold tabular-nums">已开启 0 / 4</span>
+            <button id="btnRoseReset" type="button" class="px-2 py-0.5 rounded bg-white/10 hover:bg-white/15 border border-white/15 cursor-pointer">重置</button>
+          </div>
+        </div>
+        <div class="rounded-xl bg-black/45 border border-white/10 p-2.5 flex flex-col items-center gap-2.5">
+          <canvas id="roseAstrolabeCanvas" width="460" height="340" class="w-full max-w-[460px] aspect-[460/340] block rounded-lg cursor-pointer" style="touch-action:none;"></canvas>
+          <div id="roseValveGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2 w-full"></div>
+        </div>
+      </div>
+
+      <!-- 4. Interactive Chopin Piano Motif (Illuminated 5-Line Staff + Velvet Keybed + 3D Keys Canvas) -->
+      <div id="puzzlePianoMotif" class="hidden space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div id="pianoProgressDots" class="flex items-center gap-1.5 flex-wrap"></div>
+          <div class="flex items-center gap-1.5">
+            <button id="btnPianoAutoPlay" type="button" class="px-2.5 py-1 rounded-lg bg-amber-300/20 border border-amber-300/45 text-amber-200 hover:bg-amber-300/30 cursor-pointer transition">
+              ♫ 自动独奏《夜曲》主题
+            </button>
+            <button id="btnPianoGuide" type="button" class="px-2.5 py-1 rounded-lg bg-amber-300/20 border border-amber-300/45 text-amber-200 cursor-pointer transition">
+              音名指引：开启
+            </button>
+            <button id="btnPianoReset" type="button" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 cursor-pointer transition">
+              重弹
+            </button>
+          </div>
+        </div>
+        <div id="pianoKeyboard" class="relative w-full select-none rounded-xl overflow-hidden border border-amber-300/25 bg-black/55">
+          <canvas id="pianoMotifCanvas" width="680" height="280" class="w-full aspect-[680/280] block cursor-pointer" style="touch-action:none;"></canvas>
+        </div>
+        <div class="text-xs nocturne-muted text-center">
+          可用鼠标点按琴键，或键盘 <span class="font-mono text-slate-200">A W S E D F T G Y H U J K O L P</span>（主白键 <span class="font-mono text-slate-200">A S D F G H J K</span>）实时演奏
+        </div>
+      </div>
+
+      <!-- 5. Hilltop Angel Finale Ritual -->
+      <div id="puzzleFinaleView" class="hidden space-y-3">
+        <div class="rounded-xl bg-black/35 border border-amber-200/20 p-4 text-xs text-slate-100 leading-relaxed">
+          幽冥山顶的大理石天使碑前微风渐起。将纯黑玻璃花房的白玫瑰与完整的《十一月夜曲》手稿置于石座之上，十一月的乌云便会为你散去。
+        </div>
+        <button id="btnFinaleConfirm" type="button" class="w-full py-2.5 rounded-xl bg-amber-200/95 text-slate-950 hover:bg-amber-100 font-semibold text-xs cursor-pointer transition">
+          献上白玫瑰与《夜曲》手稿 · 亲手写下夜的第七章终场
+        </button>
+      </div>
+
+      <div id="puzzleFeedback" class="hidden rounded-xl bg-white/5 border border-white/10 px-3 py-2 text-xs text-slate-200"></div>
+    </div>
+  </div>
+
+  <script src="./src/bootstrap.js"></script>
+</body>
+</html>
