@@ -388,8 +388,17 @@
   // Shared GLSL Safe-Math & NaN/Inf/FP16-Overflow Armor (Safari WebKit Metal safe)
   // ---------------------------------------------------------------------------
   const SAFE_MATH_GLSL = `
+float safeSq(float x) {
+  return x * x;
+}
 float safePow(float x, float y) {
-  return pow(max(x, 0.0), y);
+  return (!(x > 0.0)) ? 0.0 : pow(x, y);
+}
+vec3 safePow3(vec3 v, vec3 e) {
+  return vec3(safePow(v.r, e.r), safePow(v.g, e.g), safePow(v.b, e.b));
+}
+float safeAtan2(float y, float x) {
+  return (abs(x) + abs(y) > 1e-6) ? atan(y, x) : 0.0;
 }
 vec3 safeNorm3(vec3 v, vec3 fb) {
   float l2 = dot(v, v);
@@ -569,7 +578,7 @@ float cloudFbm(vec2 p) {
 
 float hgMoonPhase(float cosTheta, float g) {
   float g2 = g * g;
-  return (1.0 - g2) / max(4.0 * 3.14159265 * pow(max(1.0 + g2 - 2.0 * g * cosTheta, 0.04), 1.5), 1e-4);
+  return (1.0 - g2) / max(4.0 * 3.14159265 * safePow(max(1.0 + g2 - 2.0 * g * cosTheta, 0.04), 1.5), 1e-4);
 }
 
 float sdSegment2D(vec2 p, vec2 a, vec2 b) {
@@ -688,17 +697,17 @@ void main() {
   sky += vec3(0.22, 0.32, 0.44) * exp(-max(dir.y, 0.0) * 4.4) * dayF;
 
   // Astronomical full-moon atmospheric corona (Night) + Solar Mie glow (Day/Dusk)
-  sky += vec3(0.024, 0.048, 0.105) * pow(moonDot, 7.0) * moonGlowScale * nightF;
-  sky += vec3(0.11, 0.17, 0.30) * pow(moonDot, 30.0) * moonGlowScale * nightF;
-  sky += vec3(0.38, 0.46, 0.66) * pow(moonDot, 128.0) * (0.72 + 0.36 * moonGlowScale) * storyMoonVis * nightF;
+  sky += vec3(0.024, 0.048, 0.105) * safePow(moonDot, 7.0) * moonGlowScale * nightF;
+  sky += vec3(0.11, 0.17, 0.30) * safePow(moonDot, 30.0) * moonGlowScale * nightF;
+  sky += vec3(0.38, 0.46, 0.66) * safePow(moonDot, 128.0) * (0.72 + 0.36 * moonGlowScale) * storyMoonVis * nightF;
 
-  float haloAngle = acos(clamp(moonCos, -1.0, 1.0));
-  float haloRing = exp(-pow((haloAngle - 0.23) * 14.5, 2.0));
+  float haloAngle = acos(clamp(moonCos, -0.999999, 0.999999));
+  float haloRing = exp(-safeSq((haloAngle - 0.23) * 14.5));
   sky += mix(vec3(0.022, 0.036, 0.068), vec3(0.040, 0.048, 0.072), clearNight) * haloRing * (0.35 + 0.65 * moonGlowScale) * storyMoonVis * nightF;
 
   if (sunVis > 0.005) {
     float sunCloudAtten = 1.0 - clamp(uCloudCover, 0.0, 1.0) * 0.45;
-    vec3 sunGlow = uCelestialColor * (0.045 * pow(moonDot, 4.0) + 0.16 * pow(moonDot, 28.0) + 0.45 * pow(moonDot, 160.0));
+    vec3 sunGlow = uCelestialColor * (0.045 * safePow(moonDot, 4.0) + 0.16 * safePow(moonDot, 28.0) + 0.45 * safePow(moonDot, 160.0));
     sky += sunGlow * sunVis * sunCloudAtten;
   }
 
@@ -725,7 +734,7 @@ void main() {
   const float moonRad = 0.056;
   if (haloAngle < moonRad * 1.15 && storyMoonVis > 0.02 && nightF > 0.02) {
     vec3 mRef = abs(celDir.y) < 0.98 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-    vec3 mRight = normalize(cross(mRef, celDir));
+    vec3 mRight = safeNorm3(cross(mRef, celDir), vec3(1.0, 0.0, 0.0));
     vec3 mUp = cross(celDir, mRight);
     vec2 mUv = vec2(dot(dir, mRight), dot(dir, mUp)) / moonRad;
     float r2 = dot(mUv, mUv);
@@ -758,7 +767,7 @@ void main() {
   // Pre-evaluate fractal lightning geometry on strike vertical plane when active
   bool hasLightning = (uLightningFlash > 0.005);
   vec2 boltDist = vec2(1e4);
-  float elev = asin(clamp(dir.y, -1.0, 1.0));
+  float elev = asin(clamp(dir.y, -0.999999, 0.999999));
   float elevBot = 0.25;
   float elevTop = 1.25;
   float boltInFront = 0.0;
@@ -769,10 +778,10 @@ void main() {
     float fwdDot = dot(dir, planeFwd);
     if (fwdDot > 0.04) {
       float rightDot = dot(dir, planeRight);
-      float lElev = asin(clamp(lDir.y, -1.0, 1.0));
+      float lElev = asin(clamp(lDir.y, -0.999999, 0.999999));
       elevBot = clamp(lElev - 0.06, 0.04, 0.85);
       elevTop = clamp(max(lElev + 0.44, 1.12), elevBot + 0.34, 1.42);
-      float azim = atan(rightDot, max(fwdDot, 1e-4));
+      float azim = safeAtan2(rightDot, max(fwdDot, 1e-4));
       vec2 bCoord = vec2(azim * max(cos(elev), 0.24), elev);
       boltDist = evalFractalLightning(bCoord, elevBot, elevTop, uLightningSeed, uLightningAge);
       boltInFront = smoothstep(0.04, 0.22, fwdDot);
@@ -790,7 +799,7 @@ void main() {
     float n1 = cloudFbm(uv1);
     float n2 = cloudFbm(uv2 + (n1 - 0.5) * 0.36);
 
-    float moonBreak = pow(moonDot, 4.0) * clamp(uCloudParting, 0.0, 1.0) * (1.0 - sunVis * 0.55);
+    float moonBreak = safePow(moonDot, 4.0) * clamp(uCloudParting, 0.0, 1.0) * (1.0 - sunVis * 0.55);
     float coverThresh = mix(0.78, 0.22, clamp(uCloudCover, 0.0, 1.0)) + moonBreak * 0.38;
     float lowScud = smoothstep(coverThresh - 0.14, coverThresh + 0.30, n1 * 0.72 + n2 * 0.28);
     float cirrusShift = mix(0.02, 0.16, sunVis);
@@ -804,10 +813,10 @@ void main() {
     vec2 moonStep = celDir.xz * 0.12;
     float nTowardMoon = cloudFbm(uv1 + moonStep);
     float silverRim = clamp((n1 - nTowardMoon) * 3.8 + 0.30, 0.0, 1.0) * (1.0 - lowScud * 0.42);
-    silverRim *= (0.24 + 0.85 * pow(moonDot, 3.0) + 0.28 * hgScatter) * mix(moonGlowScale, 1.0, sunVis);
+    silverRim *= (0.24 + 0.85 * safePow(moonDot, 3.0) + 0.28 * hgScatter) * mix(moonGlowScale, 1.0, sunVis);
 
     vec3 nightBelly = vec3(0.004, 0.008, 0.019) * mix(1.0, 0.18, storyDark) + vec3(0.006, 0.0035, 0.0018) * cityBand * storyDark;
-    vec3 nightRim = vec3(0.24, 0.36, 0.62) * (0.30 + 0.84 * pow(moonDot, 6.0) + 0.22 * hgScatter) * moonGlowScale;
+    vec3 nightRim = vec3(0.24, 0.36, 0.62) * (0.30 + 0.84 * safePow(moonDot, 6.0) + 0.22 * hgScatter) * moonGlowScale;
     vec3 duskBelly = mix(vec3(0.055, 0.075, 0.165), vec3(0.14, 0.095, 0.18), safePow(sunAzim, 1.8));
     vec3 duskRim = mix(vec3(0.92, 0.44, 0.36), vec3(1.92, 0.82, 0.28), safePow(sunAzim, 0.9)) * (0.36 + 0.84 * safePow(moonDot, 3.2) + 0.28 * hgScatter);
     vec3 dayBelly = vec3(0.32, 0.44, 0.62);
@@ -821,11 +830,11 @@ void main() {
     // Electric blue-violet cloud internal scattering + volumetric Mie corona during lightning strikes
     if (hasLightning) {
       float boltMie = clamp(hgMoonPhase(dot(dir, lDir), 0.70) * 0.42, 0.0, 2.4);
-      float boltLobe = pow(lDot, 3.5) * 0.72 + pow(lDot, 16.0) * 1.75 + boltMie;
+      float boltLobe = safePow(lDot, 3.5) * 0.72 + safePow(lDot, 16.0) * 1.75 + boltMie;
       float channelScatter = exp(-min(boltDist.x, boltDist.y) * 6.8) * boltInFront;
       float flashMask = (0.18 + 0.82 * boltLobe) * (0.28 + 0.72 * cloudDensity) * smoothstep(-0.02, 0.24, dir.y);
       cloudCol += vec3(0.58, 0.76, 1.56) * uLightningFlash * (flashMask * 1.32 + channelScatter * (0.45 + 0.55 * cloudDensity) * 1.52);
-      sky += vec3(0.24, 0.36, 0.82) * uLightningFlash * (0.18 + 0.82 * pow(lDot, 5.0) + boltMie * 0.35) * (1.0 - cloudDensity * 0.50);
+      sky += vec3(0.24, 0.36, 0.82) * uLightningFlash * (0.18 + 0.82 * safePow(lDot, 5.0) + boltMie * 0.35) * (1.0 - cloudDensity * 0.50);
     }
 
     if (starField > 0.0) {
@@ -835,7 +844,7 @@ void main() {
     float cover = clamp(cloudDensity * (0.48 + 0.46 * clamp(uCloudCover, 0.0, 1.0)), 0.0, 0.96);
     sky = mix(sky, cloudCol, cover);
     vec3 fwdCloudCol = mix(vec3(0.20, 0.31, 0.50) * moonGlowScale, uCelestialColor * 0.26, sunVis);
-    sky += fwdCloudCol * (pow(moonDot, 16.0) + 0.16 * hgScatter) * cloudDensity * 0.28;
+    sky += fwdCloudCol * (safePow(moonDot, 16.0) + 0.16 * hgScatter) * cloudDensity * 0.28;
 
     // Composite razor-sharp HDR fractal lightning bolt + plasma corona AFTER cloud compositing
     // so cover = 0.96 storm clouds never hide the bolt!
@@ -846,11 +855,11 @@ void main() {
       float horMask = smoothstep(-0.01, 0.06, dir.y);
       float spanMask = topCloudExit * horMask * boltInFront;
 
-      float mainCore = exp(-pow(boltDist.x / 0.0029, 2.0));
+      float mainCore = exp(-safeSq(boltDist.x / 0.0029));
       float mainGlow = exp(-boltDist.x * 78.0);
       float mainCorona = exp(-boltDist.x * 16.0);
 
-      float forkCore = exp(-pow(boltDist.y / 0.0020, 2.0)) * 0.76 * forkFlicker;
+      float forkCore = exp(-safeSq(boltDist.y / 0.0020)) * 0.76 * forkFlicker;
       float forkGlow = exp(-boltDist.y * 92.0) * 0.68 * forkFlicker;
 
       vec3 boltHdr = vec3(2.9, 3.2, 4.8) * (mainCore * 2.25 + forkCore * 1.65)
@@ -869,8 +878,8 @@ void main() {
 
   // Deep nocturnal obsidian-slate fog horizon blend when uFogBoost surges (or daylight fog tint)
   if (fogSurge > 0.005) {
-    vec3 nightFogHoriz = (vec3(0.032, 0.058, 0.078) + vec3(0.038, 0.064, 0.088) * pow(moonDot, 4.0) * storyMoonVis) * storySkyMul;
-    vec3 dayFogHoriz = uFogTint * (0.78 + 0.22 * pow(moonDot, 4.0));
+    vec3 nightFogHoriz = (vec3(0.032, 0.058, 0.078) + vec3(0.038, 0.064, 0.088) * safePow(moonDot, 4.0) * storyMoonVis) * storySkyMul;
+    vec3 dayFogHoriz = uFogTint * (0.78 + 0.22 * safePow(moonDot, 4.0));
     vec3 fogHorizonCol = mix(nightFogHoriz, dayFogHoriz, sunVis);
     float fogSkyH = 1.0 - smoothstep(-0.02, 0.50, dir.y);
     sky = mix(sky, fogHorizonCol, fogSurge * fogSkyH * 0.88);
@@ -1130,7 +1139,7 @@ float geomSmith(float NdotV, float NdotL, float rough) {
 }
 
 vec3 fresnelSchlick(float cosTheta, vec3 F0) {
-  return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+  return F0 + (1.0 - F0) * safePow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
 }
 
 float sampleShadowCascade(sampler2DShadow smap, vec3 proj, float texelSize, float depthBias, int mode, bool cheap) {
@@ -1200,7 +1209,7 @@ float computeWaterCaustics(vec2 p, float t) {
   float w2 = sin(uv2.x * 3.1 - cos(uv2.y * 2.6 - t * 1.2)) * cos(uv2.y * 2.9 + sin(uv2.x * 2.3 + t * 0.9));
   float ridge1 = 1.0 - abs(w1);
   float ridge2 = 1.0 - abs(w2);
-  return pow(clamp(ridge1 * 0.55 + ridge2 * 0.55, 0.0, 1.0), 4.2);
+  return safePow(clamp(ridge1 * 0.55 + ridge2 * 0.55, 0.0, 1.0), 4.2);
 }
 
 // True Steep Parallax Occlusion Mapping (reads height in normalArray.a) + 3-step micro self-shadowing
@@ -1252,7 +1261,7 @@ vec3 skinDiffuseSSS(float rawNdotL, vec3 skinAlbedo, float sssWeight) {
   float sw = clamp(sssWeight, 0.25, 1.20);
   vec3 wrap = vec3(0.18, 0.075, 0.032) * mix(0.65, 1.15, clamp(sw, 0.0, 1.0));
   vec3 ndlRGB = clamp((vec3(rawNdotL) + wrap) / (1.0 + wrap), 0.0, 1.0);
-  float termBand = exp(-pow((rawNdotL - 0.04) * 3.8, 2.0));
+  float termBand = exp(-safeSq((rawNdotL - 0.04) * 3.8));
   vec3 bloodGlow = vec3(0.15, 0.034, 0.015) * termBand * sw;
   return (ndlRGB + bloodGlow) * (skinAlbedo / PI);
 }
@@ -1311,7 +1320,7 @@ vec4 computePhotorealWindow(vec2 winUv, vec3 Vtan, float litLevel, vec3 tintRgb,
   }
 
   // 3D Ray-Box Parallax Room behind the window glass
-  vec3 rd = normalize(vec3(-Vtan.x, -Vtan.y, -max(abs(Vtan.z), 0.20)));
+  vec3 rd = safeNorm3(vec3(-Vtan.x, -Vtan.y, -max(abs(Vtan.z), 0.20)), vec3(0.0, 0.0, -1.0));
   float roomDepth = mix(0.65, 1.20, s1);
   vec3 ro = vec3(paneUv, 0.0);
   float tx = rd.x > 0.001 ? (1.0 - ro.x) / rd.x : (rd.x < -0.001 ? -ro.x / rd.x : 1e4);
@@ -1368,7 +1377,7 @@ vec4 computePhotorealWindow(vec2 winUv, vec3 Vtan, float litLevel, vec3 tintRgb,
   float tCurt = -0.055 / min(rd.z, -0.05);
   vec2 curtUv = ro.xy + rd.xy * tCurt;
   float curtDraw = mix(0.18, 0.44, s3);
-  float tieWaist = 1.0 - 0.22 * exp(-pow((curtUv.y - 0.36) * 4.5, 2.0));
+  float tieWaist = 1.0 - 0.22 * exp(-safeSq((curtUv.y - 0.36) * 4.5));
   float foldWave = 0.5 + 0.5 * sin(curtUv.x * 52.0 + s1 * 12.0 + sin(curtUv.y * 5.2) * 0.8);
   float sideCurt = smoothstep(curtDraw * tieWaist + 0.055, curtDraw * tieWaist - 0.025, min(curtUv.x, 1.0 - curtUv.x) + (foldWave - 0.5) * 0.032);
   float sheerCurt = (s2 > 0.52) ? (0.34 + 0.22 * foldWave) : (0.10 + 0.08 * foldWave);
@@ -1391,7 +1400,7 @@ vec4 computePhotorealWindow(vec2 winUv, vec3 Vtan, float litLevel, vec3 tintRgb,
 
 // Rich Venetian street & sky-slit reflection environment for residential window glass (SSR fallback!)
 vec3 evaluateWindowEnv(vec3 Rdir, vec3 moonDir, vec3 worldPos, float timeSec, float enclosure, float sunVis, float dayF, vec3 celCol, vec3 skyZen, vec3 skyHor) {
-  float azim = atan(Rdir.z, Rdir.x);
+  float azim = safeAtan2(Rdir.z, Rdir.x);
   // Stepped opposite Venetian palazzo roofline & chimney silhouette reflected across the glass!
   float roofCell = floor(azim * 7.5 + floor((worldPos.x + worldPos.z) * 0.06));
   float roofH = -0.02 + 0.08 * enclosure + (hash21(vec2(roofCell, 4.1)) - 0.38) * 0.14;
@@ -1404,7 +1413,7 @@ vec3 evaluateWindowEnv(vec3 Rdir, vec3 moonDir, vec3 worldPos, float timeSec, fl
   vec3 daySkySlit = mix(skyHor * 0.48, skyZen * 0.82, smoothstep(0.02, 0.58, Rdir.y));
   vec3 skySlit = mix(nightSkySlit, daySkySlit, sunVis);
   skySlit += mix(vec3(0.038, 0.058, 0.102), skyHor * 0.38, sunVis) * smoothstep(0.46, 0.84, cloudWisp) * smoothstep(0.0, 0.35, Rdir.y);
-  float moonSpec = pow(max(dot(Rdir, moonDir), 0.0), 56.0);
+  float moonSpec = safePow(max(dot(Rdir, moonDir), 0.0), 56.0);
   skySlit += mix(vec3(0.52, 0.68, 1.04), celCol * 0.60, sunVis) * moonSpec * 0.78;
 
   // Opposite dark stone alley facade + crisp reflected distant warm window/streetlamp bokeh glints
@@ -1755,8 +1764,8 @@ void main() {
       albedo = min(albedoSample.rgb * eyeTint * 0.74, vec3(0.38));
       // Subtle concave iris normal tilt gives authentic far-rim caustic illumination under convex cornea
       if (charIrisMask > 0.02) {
-        vec3 irisN = normalize(TBN * vec3(-nTan.xy * 0.75, max(nTan.z, 0.35)));
-        N = normalize(mix(N, irisN, charIrisMask * 0.65));
+        vec3 irisN = safeNorm3(TBN * vec3(-nTan.xy * 0.75, max(nTan.z, 0.35)), Ngeom);
+        N = safeNorm3(mix(N, irisN, charIrisMask * 0.65), Ngeom);
       }
       roughness = mix(0.10, 0.24, charIrisMask);
       ao = clamp(orm.r * clamp(vMatAo.y, 0.14, 1.0), 0.12, 1.0);
@@ -1889,7 +1898,7 @@ void main() {
           float nx = smoothNoise(p1 + vec2(0.18, 0.0));
           float ny = smoothNoise(p1 + vec2(0.0, 0.18));
           vec2 mGrad = vec2(nx - n0, ny - n0) * 5.6;
-          N = normalize(N + (T * mGrad.x + B * mGrad.y) * (mNormAmp * mWeight));
+          N = safeNorm3(N + (T * mGrad.x + B * mGrad.y) * (mNormAmp * mWeight), Ngeom);
           float mVal = (n0 * 0.65 + (nx + ny) * 0.175) - 0.5;
           roughness = clamp(roughness + mVal * (mRoughAmp * mWeight), 0.04, 0.96);
           albedo *= (1.0 + mVal * (mAlbAmp * mWeight));
@@ -1945,12 +1954,12 @@ void main() {
       glassWetStreak = gRun.z * gFade;
     }
     vec2 gTilt = subTilt + crownWave + glassRunN;
-    resWinGlassN = normalize(Ngeom + T * gTilt.x + B * gTilt.y);
+    resWinGlassN = safeNorm3(Ngeom + T * gTilt.x + B * gTilt.y, Ngeom);
 
     // Subtle 3D timber bevel normal on wooden mullions so sash bars catch warm lantern rims
     vec2 barBevel = (subUv - 0.5) * (1.0 - gMask) * 0.22;
-    vec3 Nframe = normalize(Ngeom + T * barBevel.x + B * barBevel.y);
-    N = normalize(mix(Nframe, resWinGlassN, gMask));
+    vec3 Nframe = safeNorm3(Ngeom + T * barBevel.x + B * barBevel.y, Ngeom);
+    N = safeNorm3(mix(Nframe, resWinGlassN, gMask), Ngeom);
 
     // Authentic glass grime / condensation around muntin corners & lower sill + mottled night mist variation
     float cornerDust = 1.0 - smoothstep(0.0, 0.42, edgeClear);
@@ -2058,7 +2067,7 @@ void main() {
         roughness = mix(roughness, 0.38, wDec * wetness * 0.48);
         // Subtle normal perturbation from decal alpha/luma edge
         float dLuma = dot(dec.rgb, vec3(0.3, 0.6, 0.1));
-        N = normalize(N + (T * (dLuma - 0.4) + B * (dec.a - 0.5)) * (wDec * 0.18));
+        N = safeNorm3(N + (T * (dLuma - 0.4) + B * (dec.a - 0.5)) * (wDec * 0.18), Ngeom);
       }
     } else if ((layerIdx == 0 || layerIdx == 28) && upMask > 0.75) {
       // Realistic ~0.85m cast-iron street drain grates & sparse organic seam moss/cracks (eliminates 4m grey disks/blotches!)
@@ -2078,7 +2087,7 @@ void main() {
           ao *= mix(1.0, 0.58, wDec);
           metallic = mix(metallic, 0.76, wDec);
           roughness = mix(roughness, 0.26, wDec);
-          N = normalize(N + (T * (dec.r - 0.5) + B * (dec.g - 0.5)) * (wDec * 0.35));
+          N = safeNorm3(N + (T * (dec.r - 0.5) + B * (dec.g - 0.5)) * (wDec * 0.35), Ngeom);
         }
       } else {
         float cellSize = 6.2;
@@ -2098,7 +2107,7 @@ void main() {
           float wDec = dec.a * decalFade * radialSoft * mix(0.20, 0.44, wetness);
           albedo = mix(albedo, max(dec.rgb, albedo * 0.55), wDec);
           ao *= mix(1.0, 0.82, wDec);
-          N = normalize(N + (T * (dec.r - 0.5) + B * (dec.g - 0.5)) * (wDec * 0.14));
+          N = safeNorm3(N + (T * (dec.r - 0.5) + B * (dec.g - 0.5)) * (wDec * 0.14), Ngeom);
         }
       }
     }
@@ -2178,10 +2187,10 @@ void main() {
       vec2 procRip = proceduralRainRipples(vWorldPos.xz, uTime, ripDistFade);
       vec2 ripGrad = (texRip * 0.52 * ripDistFade + procRip * 0.64) * wetness * rippleDrive * ripplePoolMask;
       rippleCrest = clamp(length(ripGrad) * 1.55, 0.0, 1.0) * puddleMirror * ripDistFade;
-      flatPuddleN = normalize(vec3(ripGrad.x, 1.0, ripGrad.y));
+      flatPuddleN = safeNorm3(vec3(ripGrad.x, 1.0, ripGrad.y), vec3(0.0, 1.0, 0.0));
     }
-    Ncoat = normalize(mix(Ncoat, flatPuddleN, clamp(puddle * 1.22, 0.0, 1.0)));
-    N = normalize(mix(N, flatPuddleN, clamp(puddleMirror * 0.96 + puddle * 0.16, 0.0, 0.98)));
+    Ncoat = safeNorm3(mix(Ncoat, flatPuddleN, clamp(puddle * 1.22, 0.0, 1.0)), vec3(0.0, 1.0, 0.0));
+    N = safeNorm3(mix(N, flatPuddleN, clamp(puddleMirror * 0.96 + puddle * 0.16, 0.0, 0.98)), vec3(0.0, 1.0, 0.0));
   }
 
   // Per-layer roughness & metallic tuning: damp cobble crowns + capillary brim (0.14..0.22) contrast against mirror puddles (0.042..0.076)
@@ -2676,11 +2685,11 @@ void main() {
   vec3 ambientDiff = mix(ambGround, ambSky, hemiT) * albedo * (1.0 - metallic * 0.65);
 
   vec3 R = reflect(-V, Ncoat);
-  float skyElev = pow(clamp(R.y, 0.0, 1.0), 0.78);
+  float skyElev = safePow(clamp(R.y, 0.0, 1.0), 0.78);
   vec3 nightOutEnvBase = mix(vec3(0.007, 0.011, 0.022), vec3(0.038, 0.062, 0.120), skyElev);
   vec3 dayOutEnvBase = mix(uSkyHorizon * 0.34, uSkyZenith * 0.72, skyElev);
   vec3 outEnv = (mix(nightOutEnvBase, dayOutEnvBase, sunVis) * canopyDamp
-              + mix(vec3(0.38, 0.52, 0.86), uCelestialColor * 0.52, sunVis) * pow(max(dot(R, celDir), 0.0), mix(56.0, 10.0, roughness)) * (1.0 - roughness) * canopyDamp) * storyOutMul;
+              + mix(vec3(0.38, 0.52, 0.86), uCelestialColor * 0.52, sunVis) * safePow(clamp(dot(R, celDir), 0.0, 1.0), mix(56.0, 10.0, roughness)) * (1.0 - roughness) * canopyDamp) * storyOutMul;
   vec3 inEnv = mix(vec3(0.009, 0.010, 0.014), vec3(0.056, 0.040, 0.026), clamp(R.y * 0.5 + 0.5, 0.0, 1.0)) * storyInMul;
   vec3 envRefl = mix(outEnv, inEnv, isInterior);
 
@@ -2809,22 +2818,22 @@ void main() {
     // 1. North Apse 3 Lancets streaming forward along chancel, altar, aisle & upper nave ribs
     float dzApse = clamp((vWorldPos.z - (cathNorthZ + 0.8)) / 34.0, 0.0, 1.0);
     float apseSpread = mix(3.8, 8.6, dzApse);
-    float apseX = exp(-pow(relX / apseSpread, 2.0) * 1.35);
-    float apseZ = smoothstep(0.0, 0.06, dzApse) * pow(1.0 - dzApse * 0.78, 1.3);
+    float apseX = exp(-safeSq(relX / apseSpread) * 1.35);
+    float apseZ = smoothstep(0.0, 0.06, dzApse) * safePow(1.0 - dzApse * 0.78, 1.3);
     float apsePattern = 0.5 + 0.5 * cos(relX * 0.95 + sin((vWorldPos.z - cathCz) * 0.28) * 1.2);
     vec3 apseJewel = mix(vec3(0.42, 0.68, 1.22), vec3(1.12, 0.52, 0.38), apsePattern * 0.48);
 
     // 2. Rose Window warm ruby-amber-gold pool streaming down across nave floor & pews from South
     float rosePlaneZ = cathSouthZ - 0.4;
     float dzRose = clamp((rosePlaneZ - vWorldPos.z) / 30.0, 0.0, 1.0);
-    float roseX = exp(-pow(relX / mix(4.2, 8.8, dzRose), 2.0) * 1.45);
-    float roseZ = smoothstep(0.04, 0.18, dzRose) * pow(1.0 - dzRose * 0.72, 1.2);
-    float roseAng = atan(relX, max(rosePlaneZ - vWorldPos.z, 0.5));
+    float roseX = exp(-safeSq(relX / mix(4.2, 8.8, dzRose)) * 1.45);
+    float roseZ = smoothstep(0.04, 0.18, dzRose) * safePow(1.0 - dzRose * 0.72, 1.2);
+    float roseAng = safeAtan2(relX, max(rosePlaneZ - vWorldPos.z, 0.5));
     float rosette = 0.5 + 0.5 * cos(roseAng * 12.0 + smoothNoise(vWorldPos.xz * 0.4) * 1.1);
     vec3 roseJewel = mix(vec3(1.18, 0.66, 0.28), vec3(1.16, 0.34, 0.46), rosette * 0.42);
 
     // 3. Clerestory side stained-glass shafts slanting onto opposite pews & piers (cathCz + [-12,-4,+4,+12])
-    float clerZ = pow(max(cos((vWorldPos.z - (cathCz + 12.0)) * (3.14159265 / 8.0)), 0.0), 4.0);
+    float clerZ = safePow(max(cos((vWorldPos.z - (cathCz + 12.0)) * (3.14159265 / 8.0)), 0.0), 4.0);
     float clerBand = smoothstep(cathCz - 14.0, cathCz - 10.0, vWorldPos.z) * (1.0 - smoothstep(cathCz + 13.0, cathCz + 17.0, vWorldPos.z));
     vec3 clerJewel = mix(vec3(0.48, 0.74, 1.18), vec3(1.12, 0.48, 0.44), 0.5 + 0.5 * sin((vWorldPos.z - cathCz) * 0.39));
 
@@ -2841,9 +2850,9 @@ void main() {
     vec2 rel = vec2(vWorldPos.x - cathCx, vWorldPos.z - (cathSouthZ - 0.2));
     float dZ = clamp(rel.y / 28.0, 0.0, 1.0);
     float beamSpread = mix(4.2, 13.5, dZ);
-    float xMask = exp(-pow(rel.x / beamSpread, 2.0) * 1.8);
-    float zMask = smoothstep(0.0, 0.08, dZ) * pow(1.0 - dZ, 1.35);
-    float ang = atan(rel.x, max(rel.y, 0.5));
+    float xMask = exp(-safeSq(rel.x / beamSpread) * 1.8);
+    float zMask = smoothstep(0.0, 0.08, dZ) * safePow(1.0 - dZ, 1.35);
+    float ang = safeAtan2(rel.x, max(rel.y, 0.5));
     float rosette = 0.5 + 0.5 * cos(ang * 12.0 + smoothNoise(vWorldPos.xz * 0.35) * 1.2);
     vec3 jewelTint = mix(vec3(1.18, 0.68, 0.24), vec3(1.12, 0.36, 0.42), rosette * 0.36);
     float wetBoost = 0.45 + 0.85 * puddle + 0.35 * wetness;
@@ -2888,9 +2897,9 @@ void main() {
   float inHazeAmt = clamp(1.0 - exp(-max(dist - 8.0, 0.0) * 0.0048), 0.0, 0.20) * isInterior;
 
   vec3 viewDir = -V;
-  float sunCos = max(dot(viewDir, celDir), 0.0);
-  float moonMie = pow(sunCos, 7.0);
-  float duskBroadMie = pow(sunCos, 2.8);
+  float sunCos = clamp(dot(viewDir, celDir), 0.0, 1.0);
+  float moonMie = safePow(sunCos, 7.0);
+  float duskBroadMie = safePow(sunCos, 2.8);
   vec3 nightFogCol = (vec3(0.0042, 0.0086, 0.0195)
                    + vec3(0.026, 0.046, 0.088) * moonMie
                    + vec3(0.0055, 0.0092, 0.0165) * lowMist * (0.35 + 0.65 * uFogDensity)
@@ -3093,7 +3102,7 @@ float waterCaustics(vec2 p, float t) {
   vec2 uv2 = p * 1.32 + vec2(-t * 0.16, t * 0.23);
   float w1 = sin(uv1.x * 2.7 + sin(uv1.y * 2.1 + t)) * cos(uv1.y * 2.5 + cos(uv1.x * 1.9 - t));
   float w2 = sin(uv2.x * 3.1 - cos(uv2.y * 2.6 - t * 1.2)) * cos(uv2.y * 2.9 + sin(uv2.x * 2.3 + t * 0.9));
-  return pow(clamp((1.0 - abs(w1)) * 0.55 + (1.0 - abs(w2)) * 0.55, 0.0, 1.0), 4.0);
+  return safePow(clamp((1.0 - abs(w1)) * 0.55 + (1.0 - abs(w2)) * 0.55, 0.0, 1.0), 4.0);
 }
 
 float linearizeWaterDepth(float d) {
@@ -3183,7 +3192,7 @@ void main() {
       float wakeDistFade = 1.0 - smoothstep(60.0, 140.0, dist);
       float wakeWeight = sternMask * wakeDistFade;
 
-      vec2 armGradDir = normalize(right * sign(latDist + 1e-4) * 0.92 - fwd * 0.38);
+      vec2 armGradDir = safeNorm2(right * sign(latDist + 1e-4) * 0.92 - fwd * 0.38, vec2(1.0, 0.0));
       vec2 wakeGrad = armGradDir * (cos(phaseV) * armEnv * 0.24)
                     + (-fwd) * (cos(phaseTrans) * innerEnv * 0.14);
       rippleXZ += wakeGrad * wakeWeight;
@@ -3306,10 +3315,10 @@ void main() {
   float density = (0.0019 + 0.0034 * uFogDensity) * 1.25 * clamp(uFogBoost, 0.30, 3.60) * mix(1.0, 0.66, sunVis * (1.0 - fogSurge));
   float fogAmt = clamp(1.0 - exp(-fogDist * density), 0.0, mix(0.84, 0.94, fogSurge));
   fogAmt = max(fogAmt, smoothstep(700.0, 2400.0, dist));
-  float waterSunCos = max(dot(-V, celDir), 0.0);
-  float moonMie = pow(waterSunCos, 6.0);
+  float waterSunCos = clamp(dot(-V, celDir), 0.0, 1.0);
+  float moonMie = safePow(waterSunCos, 6.0);
   vec3 nightWaterFog = (vec3(0.0055, 0.0110, 0.0240) + vec3(0.042, 0.068, 0.125) * moonMie) * storySkyMul;
-  vec3 duskWaterFog = (uFogTint * 0.78 + vec3(0.82, 0.38, 0.14) * pow(waterSunCos, 2.8) * 0.38 + vec3(1.15, 0.58, 0.22) * moonMie * 0.55) * storySkyMul;
+  vec3 duskWaterFog = (uFogTint * 0.78 + vec3(0.82, 0.38, 0.14) * safePow(waterSunCos, 2.8) * 0.38 + vec3(1.15, 0.58, 0.22) * moonMie * 0.55) * storySkyMul;
   vec3 crispDayWaterFog = (uFogTint * 0.80 + uCelestialColor * (0.075 * moonMie)) * storySkyMul;
   vec3 dayWaterFog = mix(crispDayWaterFog, duskWaterFog, duskF);
   vec3 fogCol = mix(nightWaterFog, dayWaterFog, sunVis) + vec3(0.052, 0.078, 0.155) * uLightningFlash * 0.22;
@@ -3411,7 +3420,7 @@ void main() {
     totalW += 1.0;
   }
 
-  float ao = pow(1.0 - clamp((occ / max(totalW, 1.0)) * 3.25, 0.0, 0.92), 1.34);
+  float ao = safePow(1.0 - clamp((occ / max(totalW, 1.0)) * 3.25, 0.0, 0.92), 1.34);
   ao = mix(ao, 1.0, smoothstep(64.0, 89.0, dist));
   fragColor = vec4(ao, ao, ao, 1.0);
 }
@@ -3627,7 +3636,7 @@ ${SKY_OCC_GLSL}
 
 float hgPhase(float cosTheta, float g) {
   float g2 = g * g;
-  return (1.0 - g2) / max(4.0 * 3.14159265 * pow(max(1.0 + g2 - 2.0 * g * cosTheta, 0.02), 1.5), 1e-4);
+  return (1.0 - g2) / max(4.0 * 3.14159265 * safePow(max(1.0 + g2 - 2.0 * g * cosTheta, 0.02), 1.5), 1e-4);
 }
 
 void main() {
@@ -3910,7 +3919,7 @@ void main() {
         wSum += w;
       }
       float ao = (wSum > 1e-4) ? (aoSum / wSum) : texture(uSsaoTex, vUv).r;
-      float groundedAo = pow(clamp(ao, 0.0, 1.0), 1.22);
+      float groundedAo = safePow(clamp(ao, 0.0, 1.0), 1.22);
       // Preserve crisp Fresnel sky/mirror reflections on glossy window glass & puddles (SSAO occludes diffuse, not mirrors!)
       float specAoProtect = smoothstep(0.18, 0.04, rough) * 0.75;
       float aoMult = mix(mix(0.05, 1.0, groundedAo), 1.0, max(emissiveProtect, specAoProtect));
@@ -4075,17 +4084,17 @@ void main() {
   vec3 nightEnvCol = mix(vec3(0.012, 0.020, 0.038), vec3(0.085, 0.135, 0.245), smoothstep(0.25, 0.92, skyH));
   float horizonGlow = exp(-abs(R.y) * 6.5);
   nightEnvCol += vec3(0.055, 0.042, 0.032) * horizonGlow;
-  nightEnvCol += vec3(0.32, 0.46, 0.78) * pow(max(dot(R, celDir), 0.0), 18.0) * 0.65;
+  nightEnvCol += vec3(0.32, 0.46, 0.78) * safePow(clamp(dot(R, celDir), 0.0, 1.0), 18.0) * 0.65;
   vec3 dayEnvCol = mix(uSkyHorizon * 0.55, uSkyZenith * 1.05, smoothstep(0.25, 0.92, skyH));
   dayEnvCol += uSkyHorizon * 0.24 * horizonGlow;
-  dayEnvCol += uCelestialColor * 0.40 * pow(max(dot(R, celDir), 0.0), 18.0);
+  dayEnvCol += uCelestialColor * 0.40 * safePow(clamp(dot(R, celDir), 0.0, 1.0), 18.0);
   vec3 envCol = mix(nightEnvCol, dayEnvCol, sunVis);
   envCol += mix(vec3(0.18, 0.26, 0.42), uSkyHorizon * 0.60, sunVis) * clamp(dripN.x * 2.5 + 0.2, 0.0, 1.0) * (0.15 + 0.65 * glassRain);
 
   // Use planar uReflectTex strictly for upward-facing glass (e.g. conservatory skylights, N.y > 0.6)
   float upGlass = smoothstep(0.60, 0.82, Ngeom.y);
   if (uIsReflect < 0.5 && upGlass > 0.005) {
-    vec3 rDir = normalize(vec3(R.x, max(R.y, 0.01), R.z));
+    vec3 rDir = safeNorm3(vec3(R.x, max(R.y, 0.01), R.z), vec3(0.0, 1.0, 0.0));
     vec4 rClip = uReflVP * vec4(uReflCamPos + rDir * 48.0, 1.0);
     if (rClip.w > 0.05) {
       vec2 rUv = (rClip.xy / rClip.w) * 0.5 + 0.5;
@@ -4145,7 +4154,7 @@ void main() {
   float density = (0.0019 + 0.0034 * uFogDensity) * (0.42 + 0.88 * heightFactor) * clamp(uFogBoost, 0.30, 3.60);
   float fogAmt = clamp(1.0 - exp(-fogDist * density), 0.0, mix(0.82, 0.93, fogSurge));
   fogAmt = max(fogAmt, smoothstep(700.0, 2400.0, dist));
-  float moonMie = pow(max(dot(-V, celDir), 0.0), 6.0);
+  float moonMie = safePow(clamp(dot(-V, celDir), 0.0, 1.0), 6.0);
   vec3 nightGlassFog = vec3(0.008, 0.016, 0.036) + vec3(0.056, 0.092, 0.175) * moonMie;
   vec3 dayGlassFog = uFogTint * 0.82 + uCelestialColor * (0.14 * moonMie);
   vec3 fogCol = mix(nightGlassFog, dayGlassFog, sunVis);
@@ -4175,12 +4184,14 @@ out vec3 vNormal;
 out vec3 vColor;
 out float vT;
 
+${SAFE_MATH_GLSL}
+
 void main() {
   float t = aConeVert.y;
   float axLen = length(aInstDirTop.xyz);
   vec3 axis = (axLen > 1e-4) ? (aInstDirTop.xyz / axLen) : vec3(0.0, -1.0, 0.0);
   vec3 refVec = abs(axis.y) < 0.96 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-  vec3 right = normalize(cross(refVec, axis));
+  vec3 right = safeNorm3(cross(refVec, axis), vec3(1.0, 0.0, 0.0));
   vec3 up = cross(axis, right);
 
   float rad = mix(aInstColR.w * aInstDirTop.w, aInstColR.w, t);
@@ -4398,6 +4409,7 @@ uniform int uLightCount;
 uniform vec4 uLightPosRad[${MAX_LIGHTS}];
 uniform vec4 uLightColor[${MAX_LIGHTS}];
 
+${SAFE_MATH_GLSL}
 ${SKY_OCC_GLSL}
 
 float linearizeDepth(float d) {
@@ -4437,7 +4449,7 @@ void main() {
   float sunVis = clamp(dayF + duskF, 0.0, 1.0);
   float storyMistMul = mix(1.0, 0.08, clamp(uStoryDark, 0.0, 1.0) * (1.0 - sunVis));
   vec3 viewDir = toFrag / max(dist, 1e-4);
-  float mie = pow(max(dot(viewDir, uMoonDir), 0.0), 4.0);
+  float mie = safePow(clamp(dot(viewDir, uMoonDir), 0.0, 1.0), 4.0);
   vec3 nightMist = (vec3(0.015, 0.028, 0.058) + vec3(0.068, 0.110, 0.195) * mie) * storyMistMul;
   vec3 duskMist = uFogTint * 0.54 + vec3(0.62, 0.30, 0.12) * mie * 0.72;
   vec3 dayMist = uFogTint * 0.72 + uCelestialColor * (0.06 * mie);
@@ -4464,7 +4476,7 @@ void main() {
 
   float todMistDamp = mix(1.0, mix(0.68, 0.22, dayF), sunVis * (1.0 - fogSurge));
   float a = texA * vAlpha * distFade * softDepth * roofKill * (0.06 + 0.12 * uFogDensity) * uMistAlpha * mix(1.0, 1.18, fogSurge) * todMistDamp;
-  fragColor = vec4(mistCol, clamp(a, 0.0, mix(0.28, 0.38, fogSurge)));
+  fragColor = vec4(sanitizeHdr3(mistCol, 16.0), sanitizeFloat(a, 0.0, 0.0, mix(0.28, 0.38, fogSurge)));
 }
 `;
 
@@ -4507,6 +4519,7 @@ out float vMoonMie;
 out vec2 vScreenPerp;
 out vec2 vScreenDir;
 
+${SAFE_MATH_GLSL}
 ${SKY_OCC_GLSL}
 
 void main() {
@@ -4584,7 +4597,7 @@ void main() {
     return;
   }
 
-  vec3 fallDir = normalize(windVel);
+  vec3 fallDir = safeNorm3(windVel, vec3(0.0, -1.0, 0.0));
   vec3 pTail = wp - fallDir * (0.5 * streakLen);
   vec3 pHead = wp + fallDir * (0.5 * streakLen);
   vec3 segPos = mix(pTail, pHead, aQuad.y);
@@ -4647,7 +4660,7 @@ void main() {
 
   // Physical 3D light-cone illumination: hooded brass lantern, top 16 streetlamps/windows/killer beam, & lightning!
   vec3 rayDir = (segPos - uCamPos) / max(length(segPos - uCamPos), 0.001);
-  float moonMie = pow(max(dot(rayDir, uMoonDir), 0.0), 10.0);
+  float moonMie = safePow(clamp(dot(rayDir, uMoonDir), 0.0, 1.0), 10.0);
   float scatterGain = clamp(uRainLightScatter, 0.4, 2.0);
   vec3 specCol = vec3(0.24, 0.36, 0.64) * moonMie * 0.36 * scatterGain;
 
@@ -4660,7 +4673,7 @@ void main() {
     float lf = 1.0 - lanD / lanRad;
     float lanHood = smoothstep(0.95, -0.25, segPos.y - uLanternPos.y);
     float lanAtten = (lf * lf) / (1.0 + 0.32 * lanD2) * lanHood;
-    float lanFwd = 0.58 + 0.72 * pow(max(dot(rayDir, lanVec / max(lanD, 0.001)), 0.0), 2.5);
+    float lanFwd = 0.58 + 0.72 * safePow(clamp(dot(rayDir, lanVec / max(lanD, 0.001)), 0.0, 1.0), 2.5);
     vec3 wetGold = mix(vec3(0.78, 0.86, 1.0), uLanternCol * vec3(1.08, 0.88, 0.66), 0.76);
     specCol += wetGold * lanAtten * lanFwd * 1.75 * scatterGain;
   }
@@ -4689,7 +4702,7 @@ void main() {
       float f = 1.0 - dL / r;
       float lampHood = smoothstep(isCrim ? 3.20 : 1.65, -0.55, segPos.y - lpr.y);
       float atten = ((f * f) / (1.0 + (isCrim ? 0.065 : 0.085) * d2)) * (0.12 + 0.88 * lampHood);
-      float fwd = 0.54 + 0.76 * pow(max(dot(rayDir, lv / max(dL, 0.001)), 0.0), 2.8);
+      float fwd = 0.54 + 0.76 * safePow(clamp(dot(rayDir, lv / max(dL, 0.001)), 0.0, 1.0), 2.8);
       specCol += lc * uLightColor[i].a * atten * fwd * (isCrim ? 2.45 : 1.65) * scatterGain;
     }
   }
@@ -4738,6 +4751,8 @@ uniform vec2 uInvScreen;
 uniform vec2 uNearFar;
 uniform float uHasSoftDepth;
 
+${SAFE_MATH_GLSL}
+
 float linearizeRainDepth(float d) {
   float z = d * 2.0 - 1.0;
   return (2.0 * uNearFar.x * uNearFar.y) / max(uNearFar.y + uNearFar.x - z * (uNearFar.y - uNearFar.x), 0.0001);
@@ -4749,7 +4764,7 @@ void main() {
   // Smooth anti-aliased Gaussian cylindrical filament (no harsh mid-core discard -> zero dotted beading on diagonal streaks!)
   float radial = exp(-across * across * 3.0) * smoothstep(1.0, 0.45, abs(across));
   float alongSin = sin(clamp(vUv.y, 0.0, 1.0) * 3.14159265);
-  float headTail = pow(max(alongSin, 0.0), 1.35) * (0.36 + 0.64 * vUv.y);
+  float headTail = safePow(clamp(alongSin, 0.0, 1.0), 1.35) * (0.36 + 0.64 * vUv.y);
   float shape = radial * headTail;
 
   vec2 suv = gl_FragCoord.xy * uInvScreen;
@@ -4777,8 +4792,8 @@ void main() {
   if (alpha < 0.002) discard;
 
   vec3 darkMistTint = vec3(0.05, 0.08, 0.14) * isSky;
-  vec3 opticalCol = bgRefract * (0.90 + 0.20 * radial) + darkMistTint + vSpecLight * headFocus * (0.68 + 0.65 * radial);
-  fragColor = vec4(opticalCol, alpha);
+  vec3 opticalCol = sanitizeHdr3(bgRefract, 32.0) * (0.90 + 0.20 * radial) + darkMistTint + vSpecLight * headFocus * (0.68 + 0.65 * radial);
+  fragColor = vec4(sanitizeHdr3(opticalCol, 32.0), sanitizeFloat(alpha, 0.0, 0.0, 0.60));
 }
 `;
 
@@ -4801,6 +4816,7 @@ out vec3 vWorldPos;
 out float vAlpha;
 out float vSeed;
 
+${SAFE_MATH_GLSL}
 ${SKY_OCC_GLSL}
 
 void main() {
@@ -4831,10 +4847,9 @@ void main() {
   }
 
   // Wind-slanted vertical rain-curtain axis + camera-facing horizontal span
-  vec3 slantUp = normalize(vec3(-uWindVec.x * 0.048, 1.0, -uWindVec.y * 0.048));
-  vec3 viewXZ = normalize(vec3(toCam.x, 0.0, toCam.z) + vec3(1e-5, 0.0, 0.0));
-  vec3 rawRight = cross(slantUp, viewXZ);
-  vec3 right = length(rawRight) > 1e-4 ? normalize(rawRight) : vec3(1.0, 0.0, 0.0);
+  vec3 slantUp = safeNorm3(vec3(-uWindVec.x * 0.048, 1.0, -uWindVec.y * 0.048), vec3(0.0, 1.0, 0.0));
+  vec3 viewXZ = safeNorm3(vec3(toCam.x, 0.0, toCam.z), vec3(1.0, 0.0, 0.0));
+  vec3 right = safeNorm3(cross(slantUp, viewXZ), vec3(1.0, 0.0, 0.0));
 
   vec3 wp = center + right * (aCorner.x * aCurtainPosW.w * 0.5) + slantUp * (aCorner.y * aCurtainMeta.y * 0.5);
 
@@ -4872,6 +4887,7 @@ uniform int uLightCount;
 uniform vec4 uLightPosRad[${MAX_LIGHTS}];
 uniform vec4 uLightColor[${MAX_LIGHTS}];
 
+${SAFE_MATH_GLSL}
 ${SKY_OCC_GLSL}
 
 float linDepth(float d) {
@@ -4905,7 +4921,7 @@ void main() {
   if (roofKill < 0.02) discard;
 
   // Soft wispy envelope from CLAMP_TO_EDGE uMistTex + smooth XY edge feather (zero billboard borders!)
-  float uvFeather = pow(max(sin(clamp(vUv.x, 0.0, 1.0) * 3.14159265) * sin(clamp(vUv.y, 0.0, 1.0) * 3.14159265), 0.0), 1.4);
+  float uvFeather = safePow(clamp(sin(clamp(vUv.x, 0.0, 1.0) * 3.14159265) * sin(clamp(vUv.y, 0.0, 1.0) * 3.14159265), 0.0, 1.0), 1.4);
   if (uvFeather < 0.015) discard;
   vec2 envUv = clamp(vUv + vec2(sin(uTime * 0.32 + vSeed * 6.2831853) * 0.04, 0.0), vec2(0.01), vec2(0.99));
   float mistEnv = texture(uMistTex, envUv).a;
@@ -4932,8 +4948,8 @@ void main() {
   float alpha = clamp(curtain * vAlpha * softDepth * roofKill * max(rainGain, sheetDrive * 0.35) * sheetDrive * 0.25, 0.0, 0.22);
   if (alpha < 0.008) discard;
 
-  vec3 viewDir = normalize(vWorldPos - uCamPos);
-  float moonMie = pow(max(dot(viewDir, uMoonDir), 0.0), 4.5);
+  vec3 viewDir = safeNorm3(vWorldPos - uCamPos, vec3(0.0, 0.0, -1.0));
+  float moonMie = safePow(clamp(dot(viewDir, uMoonDir), 0.0, 1.0), 4.5);
   vec3 col = vec3(0.055, 0.088, 0.155)
            + vec3(0.16, 0.24, 0.40) * moonMie
            + vec3(0.36, 0.48, 0.82) * uLightningFlash * 0.22;
@@ -4952,7 +4968,7 @@ void main() {
     }
   }
 
-  fragColor = vec4(col, alpha);
+  fragColor = vec4(sanitizeHdr3(col, 16.0), sanitizeFloat(alpha, 0.0, 0.0, 0.22));
 }
 `;
 
@@ -5081,26 +5097,28 @@ in float vIsMist;
 in vec3 vLightCol;
 out vec4 fragColor;
 
+${SAFE_MATH_GLSL}
+
 void main() {
   float r = length(vLocal);
   if (r > 1.0 || vFade < 0.01) discard;
   if (vIsMist > 0.5) {
     // Delicate low ankle-skimming rain-bounce mist spray
     float puff = exp(-r * r * 3.4) * smoothstep(1.0, 0.2, r);
-    float env = sin(clamp(vLife, 0.0, 1.0) * 3.14159265);
-    float alpha = puff * env * vFade * 0.085;
+    float env = clamp(sin(clamp(vLife, 0.0, 1.0) * 3.14159265), 0.0, 1.0);
+    float alpha = sanitizeFloat(puff * env * vFade * 0.085, 0.0, 0.0, 1.0);
     if (alpha < 0.003) discard;
-    fragColor = vec4(vLightCol * alpha, alpha);
+    fragColor = vec4(sanitizeHdr3(vLightCol * alpha, 16.0), alpha);
     return;
   }
-  float ang = atan(vLocal.y, vLocal.x);
+  float ang = safeAtan2(vLocal.y, vLocal.x);
   float crownBevel = 0.64 + 0.36 * cos(ang * 8.0 + vLife * 7.5);
-  float ring = exp(-pow((r - 0.74) * 13.5, 2.0)) * crownBevel;
-  float innerRipple = exp(-pow((r - 0.42) * 15.0, 2.0)) * 0.46;
+  float ring = exp(-safeSq((r - 0.74) * 13.5)) * crownBevel;
+  float innerRipple = exp(-safeSq((r - 0.42) * 15.0)) * 0.46;
   float microBead = exp(-r * r * 17.0) * smoothstep(0.45, 0.02, vLife) * 0.72;
-  float alpha = (ring + innerRipple + microBead) * (1.0 - vLife) * smoothstep(0.0, 0.08, vLife) * vFade * 0.72;
+  float alpha = sanitizeFloat((ring + innerRipple + microBead) * (1.0 - vLife) * smoothstep(0.0, 0.08, vLife) * vFade * 0.72, 0.0, 0.0, 1.0);
   if (alpha < 0.005) discard;
-  fragColor = vec4(vLightCol * alpha, alpha);
+  fragColor = vec4(sanitizeHdr3(vLightCol * alpha, 16.0), alpha);
 }
 `;
 
@@ -5234,16 +5252,17 @@ in float vAlpha;
 out vec4 fragColor;
 
 const float PI = 3.14159265359;
+${SAFE_MATH_GLSL}
 
 void main() {
   if (vAlpha < 0.005) discard;
   float across = vUv.x * 2.0 - 1.0;
   float radial = exp(-across * across * 8.0);
-  float along = pow(max(sin(clamp(vUv.y, 0.0, 1.0) * PI), 0.0), 1.2);
+  float along = safePow(clamp(sin(clamp(vUv.y, 0.0, 1.0) * PI), 0.0, 1.0), 1.2);
   float shape = radial * along;
   if (shape < 0.01) discard;
-  float a = shape * vAlpha;
-  fragColor = vec4(vLightCol * a, a);
+  float a = sanitizeFloat(shape * vAlpha, 0.0, 0.0, 1.0);
+  fragColor = vec4(sanitizeHdr3(vLightCol * a, 16.0), a);
 }
 `;
 
@@ -5279,6 +5298,7 @@ out vec3 vLightCol;
 out float vFogAmt;
 out float vAlpha;
 
+${SAFE_MATH_GLSL}
 ${SKY_OCC_GLSL}
 
 void main() {
@@ -5340,13 +5360,13 @@ void main() {
   vec3 toCam = uCamPos - wp;
   float dist = length(toCam);
   vec3 V = toCam / max(dist, 1e-4);
-  vec3 N = normalize(norm);
+  vec3 N = safeNorm3(norm, vec3(0.0, 1.0, 0.0));
   if (dot(N, V) < 0.0) N = -N;
 
   float NdotL = dot(N, uMoonDir);
   float frontLight = max(NdotL, 0.0);
   float backScatter = max(-NdotL, 0.0) * 0.45;
-  float rim = pow(max(1.0 - clamp(dot(N, V), 0.0, 1.0), 0.0), 2.8);
+  float rim = safePow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.8);
 
   float moonPetalGain = 1.0 + clamp(uPetalBoost - 0.35, 0.0, 1.0) * 0.65;
   vec3 lightSum = vec3(0.12, 0.17, 0.27)
@@ -5386,18 +5406,20 @@ out vec4 fragColor;
 
 uniform sampler2D uPetalTex;
 
+${SAFE_MATH_GLSL}
+
 void main() {
   if (vAlpha < 0.01) discard;
   vec4 tex = texture(uPetalTex, vUv);
   if (tex.a < 0.14) discard;
 
-  vec3 baseIvory = pow(max(tex.rgb, vec3(0.05)), vec3(2.2)) * vec3(0.86, 0.84, 0.80);
+  vec3 baseIvory = safePow3(max(tex.rgb, vec3(0.05)), vec3(2.2)) * vec3(0.86, 0.84, 0.80);
   vec3 col = baseIvory * vLightCol;
-  col = (col / (1.0 + col * 0.42)) * 1.12;
+  col = (col / (1.0 + max(col, vec3(0.0)) * 0.42)) * 1.12;
   col = min(col, vec3(0.90));
-  col = mix(col, vec3(0.020, 0.035, 0.068), vFogAmt);
+  col = mix(col, vec3(0.020, 0.035, 0.068), clamp(vFogAmt, 0.0, 1.0));
 
-  fragColor = vec4(col, tex.a * vAlpha);
+  fragColor = vec4(sanitizeHdr3(col, 4.0), sanitizeFloat(tex.a * vAlpha, 0.0, 0.0, 1.0));
 }
 `;
 
@@ -5542,13 +5564,15 @@ in vec3 vCol;
 in float vIntensity;
 out vec4 fragColor;
 
+${SAFE_MATH_GLSL}
+
 void main() {
   float r2 = dot(vLocal, vLocal);
   if (r2 > 1.0) discard;
   float glow = exp(-r2 * 7.2) * (1.0 - r2);
-  float a = glow * vIntensity;
+  float a = sanitizeFloat(glow * vIntensity, 0.0, 0.0, 1.0);
   if (a < 0.005) discard;
-  fragColor = vec4(vCol * a, a);
+  fragColor = vec4(sanitizeHdr3(vCol * a, 16.0), a);
 }
 `;
 
@@ -5573,6 +5597,8 @@ out float vSeed;
 out float vKind;
 out float vIntensity;
 
+${SAFE_MATH_GLSL}
+
 void main() {
   float rad = aInstPosR.w;
   float h = aInstMeta.x;
@@ -5585,7 +5611,7 @@ void main() {
   vec3 axis;
   vec3 nrm;
   if (aVert.w >= 2.5) {
-    axis = normalize(vec3(uCamRight.x, 0.0, uCamRight.z) + vec3(1e-5, 0.0, 0.0));
+    axis = safeNorm3(vec3(uCamRight.x, 0.0, uCamRight.z), vec3(1.0, 0.0, 0.0));
     vec3 toCam = uCamPos - base;
     float hl = length(toCam.xz);
     nrm = hl > 1e-3 ? vec3(toCam.x / hl, 0.0, toCam.z / hl) : vec3(0.0, 0.0, 1.0);
@@ -5627,6 +5653,8 @@ out vec4 fragColor;
 uniform vec3 uCamPos;
 uniform float uTime;
 
+${SAFE_MATH_GLSL}
+
 float hash21(vec2 p) {
   p = fract(p * vec2(127.1, 311.7));
   p += dot(p, p + 34.53);
@@ -5664,7 +5692,7 @@ void main() {
   // Smoothly fade edge-on crossed planes so no hard planar intersection seams appear
   float nLenF = length(vNormal);
   vec3 fNorm = (nLenF > 1e-4) ? (vNormal / nLenF) : V;
-  float viewFade = pow(clamp(abs(dot(fNorm, V)), 0.0, 1.0), 0.72);
+  float viewFade = safePow(clamp(abs(dot(fNorm, V)), 0.0, 1.0), 0.72);
   float distFade = smoothstep(0.35, 1.0, dist) * smoothstep(64.0, 42.0, dist);
   if (viewFade * distFade < 0.01) discard;
 
@@ -5681,7 +5709,7 @@ void main() {
 
   // Multi-tongue silhouette envelope: broad glowing base -> split dancing flame tongues -> tapered tips
   float tongueWave = sin(x * 7.8 + (turb - 0.5) * 5.2 + vSeed * 3.1) * 0.24 * smoothstep(0.08, 0.65, y);
-  float widthProfile = mix(0.86, 0.18, pow(clamp(y, 0.0, 1.0), 0.68));
+  float widthProfile = mix(0.86, 0.18, safePow(clamp(y, 0.0, 1.0), 0.68));
   float radial = abs(x + (turb - 0.5) * 0.58 * y + tongueWave) / max(widthProfile, 0.08);
 
   float baseMask = smoothstep(0.0, 0.14, y);
@@ -5701,8 +5729,8 @@ void main() {
   col = mix(col, gold, smoothstep(0.50, 0.92, heat));
 
   float flicker = 0.88 + 0.12 * sin(uTime * 11.3 + vSeed * 7.1) + 0.06 * cos(uTime * 17.9 + vSeed * 3.3);
-  float alpha = clamp(heat * 0.92 * viewFade * distFade, 0.0, 0.95);
-  fragColor = vec4(col * vIntensity * flicker * alpha, alpha);
+  float alpha = sanitizeFloat(heat * 0.92 * viewFade * distFade, 0.0, 0.0, 0.95);
+  fragColor = vec4(sanitizeHdr3(col * vIntensity * flicker * alpha, 32.0), alpha);
 }
 `;
 
@@ -5804,7 +5832,7 @@ void main() {
   float NdotLm = max(dot(N, celDir), 0.0);
   vec3 Hm = safeNorm3(V + celDir, N);
   float Dm = distGGX(max(dot(N, Hm), 0.0), roughness);
-  vec3 Fm = F0 + (1.0 - F0) * pow(clamp(1.0 - max(dot(Hm, V), 0.0), 0.0, 1.0), 5.0);
+  vec3 Fm = F0 + (1.0 - F0) * safePow(1.0 - clamp(dot(Hm, V), 0.0, 1.0), 5.0);
   vec3 celRad = mix(vec3(0.66, 0.84, 1.24) * 1.45, uCelestialColor, sunVis);
   vec3 Lo = ((1.0 - Fm) * (1.0 - metallic) * texCol / PI + (Dm * Fm * 0.25)) * NdotLm * celRad;
 
@@ -5877,18 +5905,18 @@ out float vArcDist;
 out float vFrac;
 out vec3 vWorldPos;
 
+${SAFE_MATH_GLSL}
+
 void main() {
-  float endEnv = sin(clamp(aMeta.z, 0.0, 1.0) * 3.14159265);
-  vec3 tang = normalize(aTangent + vec3(0.0, 0.0, 1e-5));
-  vec3 lat = normalize(vec3(-tang.z, 0.0, tang.x) + vec3(1e-5, 0.0, 0.0));
+  float endEnv = clamp(sin(clamp(aMeta.z, 0.0, 1.0) * 3.14159265), 0.0, 1.0);
+  vec3 tang = safeNorm3(aTangent, vec3(0.0, 0.0, 1.0));
+  vec3 lat = safeNorm3(vec3(-tang.z, 0.0, tang.x), vec3(1.0, 0.0, 0.0));
   float sway = sin(aMeta.y * 0.72 - uTime * 2.9) * 0.14 * endEnv;
   float lift = cos(aMeta.y * 0.58 - uTime * 2.3) * 0.075 * endEnv;
   vec3 centerPos = aPos + lat * sway + vec3(0.0, lift, 0.0);
 
-  vec3 toCam = normalize(uCamPos - centerPos);
-  vec3 side = cross(tang, toCam);
-  float sLen = length(side);
-  side = (sLen > 0.001) ? (side / sLen) : vec3(0.0, 1.0, 0.0);
+  vec3 toCam = safeNorm3(uCamPos - centerPos, vec3(0.0, 1.0, 0.0));
+  vec3 side = safeNorm3(cross(tang, toCam), vec3(0.0, 1.0, 0.0));
 
   float camNearSlim = mix(0.54, 1.0, smoothstep(2.5, 9.0, length(uCamPos - centerPos)));
   float halfW = aMeta.w * mix(0.14, 0.27, endEnv) * camNearSlim;
@@ -5922,6 +5950,8 @@ uniform float uPulse;
 uniform float uDaylight;
 uniform float uHasSoftDepth;
 
+${SAFE_MATH_GLSL}
+
 float linearizeDepth(float d) {
   float z = d * 2.0 - 1.0;
   return (2.0 * uNearFar.x * uNearFar.y) / max(uNearFar.y + uNearFar.x - z * (uNearFar.y - uNearFar.x), 0.0001);
@@ -5933,16 +5963,16 @@ void main() {
 
   // Twin-silk woven golden wind-stream core + gossamer outer aura
   float weave = sin(vArcDist * 1.45 - uTime * 4.2) * 0.24;
-  float strandA = exp(-pow((vAcross - weave) * 3.8, 2.0));
-  float strandB = exp(-pow((vAcross + weave * 0.75) * 4.4, 2.0)) * 0.72;
-  float coreThread = exp(-pow(absX * 5.2, 2.0)) * 0.85;
-  float outerSilk = pow(clamp(1.0 - absX, 0.0, 1.0), 2.1) * 0.34;
+  float strandA = exp(-safeSq((vAcross - weave) * 3.8));
+  float strandB = exp(-safeSq((vAcross + weave * 0.75) * 4.4)) * 0.72;
+  float coreThread = exp(-safeSq(absX * 5.2)) * 0.85;
+  float outerSilk = safePow(clamp(1.0 - absX, 0.0, 1.0), 2.1) * 0.34;
   float profile = clamp(coreThread + (strandA + strandB) * 0.58 + outerSilk, 0.0, 1.45);
 
   // Flowing golden directional pulse waves gliding from player toward objective (continuous silk stream + brighter travelling comets!)
   float flowWave = 0.62 + 0.38 * sin(vArcDist * 0.82 - uTime * 4.6);
   float cometPhase = fract(vArcDist * 0.065 - uTime * 0.58);
-  float comet = exp(-pow((cometPhase - 0.5) * 4.6, 2.0)) * 0.90;
+  float comet = exp(-safeSq((cometPhase - 0.5) * 4.6)) * 0.90;
   float endFade = smoothstep(0.0, 0.06, vFrac) * smoothstep(1.0, 0.88, vFrac);
   float camDist = length(vWorldPos - uCamPos);
   float distFade = smoothstep(0.55, 1.8, camDist) * smoothstep(150.0, 68.0, camDist);
@@ -5959,7 +5989,7 @@ void main() {
   vec3 hotCore = mix(uTrailColor, vec3(2.15, 1.82, 1.12), clamp(coreThread * 0.68 + comet * 0.35, 0.0, 1.0));
   float energy = profile * (0.48 + flowWave * 0.62 + comet) * endFade * distFade * softDepth * uAlpha * todBoost;
   if (energy < 0.004) discard;
-  fragColor = vec4(hotCore * energy * 0.95, clamp(energy, 0.0, 1.0));
+  fragColor = vec4(sanitizeHdr3(hotCore * energy * 0.95, 32.0), sanitizeFloat(energy, 0.0, 0.0, 1.0));
 }
 `;
 
@@ -6014,6 +6044,8 @@ uniform float uPulse;
 uniform float uDaylight;
 uniform float uHasSoftDepth;
 
+${SAFE_MATH_GLSL}
+
 float linearizeDepth(float d) {
   float z = d * 2.0 - 1.0;
   return (2.0 * uNearFar.x * uNearFar.y) / max(uNearFar.y + uNearFar.x - z * (uNearFar.y - uNearFar.x), 0.0001);
@@ -6034,7 +6066,7 @@ void main() {
   float todBoost = mix(1.0, 1.65, clamp(uDaylight, 0.0, 1.0)) * (1.0 + 0.40 * clamp(uPulse, 0.0, 1.0));
   vec3 col = mix(uTrailColor, vec3(2.4, 2.05, 1.28), core);
   float inten = (core + halo) * vAlpha * vTwinkle * softDepth * uAlpha * todBoost;
-  fragColor = vec4(col * inten * 1.25, clamp(inten, 0.0, 1.0));
+  fragColor = vec4(sanitizeHdr3(col * inten * 1.25, 32.0), sanitizeFloat(inten, 0.0, 0.0, 1.0));
 }
 `;
 
@@ -6054,6 +6086,8 @@ uniform float uTime;
 out vec3 vWorldPos;
 out vec3 vWorldNorm;
 out vec3 vMeta;
+
+${SAFE_MATH_GLSL}
 
 void main() {
   vec3 p = aPos;
@@ -6082,7 +6116,7 @@ void main() {
   }
   vec3 wp = uBeaconPos + p;
   vWorldPos = wp;
-  vWorldNorm = normalize(n);
+  vWorldNorm = safeNorm3(n, vec3(0.0, 1.0, 0.0));
   vMeta = aMeta;
   gl_Position = uViewProj * vec4(wp, 1.0);
 }
@@ -6106,6 +6140,8 @@ uniform float uAlpha;
 uniform float uPulse;
 uniform float uDaylight;
 uniform float uHasSoftDepth;
+
+${SAFE_MATH_GLSL}
 
 float linearizeDepth(float d) {
   float z = d * 2.0 - 1.0;
@@ -6137,22 +6173,22 @@ void main() {
   if (vMeta.x < 0.5) {
     // Soft translucent rising golden light pillar (Fresnel-feathered edges, fades gently up close!)
     float h = clamp(vMeta.y, 0.0, 1.0);
-    float vertEnv = smoothstep(0.0, 0.08, h) * pow(1.0 - h, 1.55);
+    float vertEnv = smoothstep(0.0, 0.08, h) * safePow(1.0 - h, 1.55);
     float riseBand = 0.62 + 0.38 * sin(h * 18.0 - uTime * 4.4);
-    float edgeSoft = pow(ndv, 1.85);
+    float edgeSoft = safePow(ndv, 1.85);
     float pillarNear = smoothstep(3.2, 12.5, camDist);
     intensity = vertEnv * riseBand * edgeSoft * mix(0.10, 0.52, pillarNear) * closeFade * softDepth;
-    col = mix(uBeaconColor, vec3(2.2, 1.88, 1.18), pow(ndv, 2.5) * 0.55);
+    col = mix(uBeaconColor, vec3(2.2, 1.88, 1.18), safePow(ndv, 2.5) * 0.55);
   } else if (vMeta.x < 1.5) {
     // Luminous faceted golden diamond sigil (refined low-glare glow inside 14m, vivid landmark at distance!)
-    float rim = pow(1.0 - ndv, 1.8);
+    float rim = safePow(1.0 - ndv, 1.8);
     float core = 0.58 + 0.42 * ndv;
     intensity = (core * 0.88 + rim * 0.72) * closeGlow * closeFade * softDepth;
     col = mix(uBeaconColor * 1.12, vec3(2.35, 2.02, 1.32), clamp(rim + 0.30, 0.0, 1.0));
   } else {
     // Pulsing concentric golden pavement ring
     float rBand = 1.0 - abs(vMeta.y * 2.0 - 1.0);
-    float ringProfile = pow(clamp(rBand, 0.0, 1.0), 1.8);
+    float ringProfile = safePow(clamp(rBand, 0.0, 1.0), 1.8);
     float shimmer = 0.70 + 0.30 * sin(vMeta.z * 6.0 - uTime * 3.6);
     intensity = ringProfile * shimmer * 0.72 * closeFade * softDepth;
     col = mix(uBeaconColor, vec3(2.15, 1.85, 1.15), ringProfile * 0.6);
@@ -6160,7 +6196,7 @@ void main() {
 
   float finalI = intensity * uAlpha * todBoost;
   if (finalI < 0.004) discard;
-  fragColor = vec4(col * finalI, clamp(finalI, 0.0, 1.0));
+  fragColor = vec4(sanitizeHdr3(col * finalI, 32.0), sanitizeFloat(finalI, 0.0, 0.0, 1.0));
 }
 `;
 
@@ -6902,17 +6938,17 @@ void main() {
     float vTickFrac = abs(fract(ay / tickStep + 0.5) - 0.5) * tickStep;
     float hTicks = (1.0 - smoothstep(pxScale * 0.5, pxScale * 1.35, hTickFrac)) * (1.0 - smoothstep(0.006, 0.012, ay)) * step(0.05, ax) * step(ax, 0.26);
     float vTicks = (1.0 - smoothstep(pxScale * 0.5, pxScale * 1.35, vTickFrac)) * (1.0 - smoothstep(0.006, 0.012, ax)) * step(0.05, ay) * step(ay, 0.26);
-    float centerRing = exp(-pow((spyR - 0.028) / (pxScale * 1.25), 2.0)) * 0.72;
-    float ang = atan(spyP.y, spyP.x);
-    float azTick = pow(max(0.0, cos(ang * 18.0)), 32.0) * smoothstep(0.72, 0.74, spyR) * (1.0 - smoothstep(0.765, 0.78, spyR));
+    float centerRing = exp(-safeSq((spyR - 0.028) / (pxScale * 1.25))) * 0.72;
+    float ang = safeAtan2(spyP.y, spyP.x);
+    float azTick = safePow(max(0.0, cos(ang * 18.0)), 32.0) * smoothstep(0.72, 0.74, spyR) * (1.0 - smoothstep(0.765, 0.78, spyR));
     float reticleMask = clamp(max(max(hLine, vLine), max(max(hTicks, vTicks), max(centerRing, azTick))), 0.0, 1.0);
     float insideLens = 1.0 - smoothstep(0.785, 0.805, spyR);
     col = mix(col, vec3(0.78, 0.66, 0.42), reticleMask * insideLens * 0.34 * spyActive);
 
     // Dark brass bezel (r > 0.80) + soft tarnished brass optical rim
     float bezelMask = smoothstep(0.785, 0.822, spyR);
-    float innerRim = exp(-pow((spyR - 0.802) / 0.011, 2.0));
-    float outerRim = exp(-pow((spyR - 0.846) / 0.008, 2.0)) * 0.36;
+    float innerRim = exp(-safeSq((spyR - 0.802) / 0.011));
+    float outerRim = exp(-safeSq((spyR - 0.846) / 0.008)) * 0.36;
     vec2 rimDir = spyP / max(spyR, 1e-4);
     float rimSpec = 0.52 + 0.48 * clamp(dot(rimDir, vec2(-0.52, 0.85)), -0.35, 1.0);
     vec3 brassBevel = vec3(0.36, 0.25, 0.10) * rimSpec;
@@ -6921,7 +6957,7 @@ void main() {
     col += brassBevel * (innerRim * 0.28 * (1.0 - bezelMask) * spyActive);
   }
 
-  vec3 srgbCol = pow(sanitizeHdr3(col, 1.0), vec3(1.0 / 2.2));
+  vec3 srgbCol = safePow3(sanitizeHdr3(col, 1.0), vec3(1.0 / 2.2));
   float bloodDrive = clamp(max(uAdrenalinePulse * 0.68, max(terrorProx * 0.58, terrorInj)), 0.0, 1.0);
   if (bloodDrive > 0.005) {
     // Clean, subtle pulsing crimson heartbeat rim strictly at the outer screen perimeter (0 diagonal streaks, 0 center wash!)
