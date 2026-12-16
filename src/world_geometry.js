@@ -7841,8 +7841,8 @@
               if (isPrimaryFace && fl <= 2) {
                 // Dark recessed timber window frame reveal behind glass (+0.018m proud of wall, -0.024m behind glass -> 0 z-fight!)
                 const bzF = sign * (upHz + 0.018);
-                const r0 = P(off - hwW - 0.08, wy - 0.02, bzF), r1 = P(off + hwW + 0.08, wy - 0.02, bzF);
-                const r2 = P(off + hwW + 0.08, wy + winH + 0.04, bzF), r3 = P(off - hwW - 0.08, wy + winH + 0.04, bzF);
+                const r0 = [off - hwW - 0.08, wy - 0.02, bzF], r1 = [off + hwW + 0.08, wy - 0.02, bzF];
+                const r2 = [off + hwW + 0.08, wy + winH + 0.04, bzF], r3 = [off - hwW - 0.08, wy + winH + 0.04, bzF];
                 if (sign > 0) qT(r0, r1, r2, r3, 6, 0.22, 0.22, 0.30, 0.30, 0.14, 0.11, 0.09, 0.0, 0.7);
                 else qT(r1, r0, r3, r2, 6, 0.22, 0.22, 0.30, 0.30, 0.14, 0.11, 0.09, 0.0, 0.7);
               }
