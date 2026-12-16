@@ -5794,6 +5794,7 @@
     const piano = findLandmark(landmarks, 'piano');
     const bridge = findLandmark(landmarks, 'bridge');
     const conservatory = findLandmark(landmarks, 'conservatory');
+    const abbey = findLandmark(landmarks, 'abbey');
     const woods = findLandmark(landmarks, 'woods');
     const cemetery = findLandmark(landmarks, 'cemetery');
     const harbor = findLandmark(landmarks, 'harbor');
@@ -5977,6 +5978,28 @@
           lookOffsetY: 2.5,
           roseBurst: 0.30,
           landmark: conservatory
+        };
+      }
+      case 'abbey': {
+        const px = Number.isFinite(abbey && abbey.x) ? abbey.x : -285.0;
+        const pz = Number.isFinite(abbey && abbey.z) ? abbey.z : -196.0;
+        const abbeyRec = bldgIndex && bldgIndex.byId ? bldgIndex.byId['old_abbey'] : null;
+        const tgtX = abbeyRec ? abbeyRec.ox : -302.0;
+        const tgtZ = abbeyRec ? abbeyRec.oz : -210.0;
+        const yaw = yawTowards(px, pz, tgtX, tgtZ);
+        return {
+          mode: 'firstperson',
+          px,
+          pz,
+          yaw,
+          pitch: 0.06,
+          camDist: 6.4,
+          shoulderOffset: 1.25,
+          fovDeg: 62,
+          lookOffsetY: 1.85,
+          roseBurst: 0.18,
+          alleyLabel: (abbey && abbey.name) ? abbey.name : '荒废古修道院与发条疗养院',
+          landmark: abbey || plaza
         };
       }
       case 'woods': {
@@ -6185,6 +6208,23 @@
             roseBurst: 0.0,
             alleyLabel: dynAlley.name || spotId,
             landmark: bridge
+          };
+        }
+        const dynLm = Array.isArray(landmarks) ? landmarks.find(l => l && l.id === spotId) : null;
+        if (dynLm && Number.isFinite(dynLm.x) && Number.isFinite(dynLm.z)) {
+          return {
+            mode: 'firstperson',
+            px: dynLm.x,
+            pz: dynLm.z,
+            yaw: Number.isFinite(dynLm.yaw) ? dynLm.yaw : 0.0,
+            pitch: Number.isFinite(dynLm.pitch) ? dynLm.pitch : 0.05,
+            camDist: 6.4,
+            shoulderOffset: 1.25,
+            fovDeg: 60,
+            lookOffsetY: 1.85,
+            roseBurst: 0.15,
+            alleyLabel: dynLm.name || spotId,
+            landmark: dynLm
           };
         }
         return computeHeroSpotConfig('plaza', landmarks, interiors, bldgIndex, doorRuntime);

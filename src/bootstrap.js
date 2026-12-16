@@ -17,6 +17,38 @@
 (function (global) {
   'use strict';
 
+  var BUILD_VERSION = '20261216-r3';
+  var BUILD_TAG = (function () {
+    var base = BUILD_VERSION;
+    try {
+      if (typeof document !== 'undefined' && document.currentScript) {
+        var attr = document.currentScript.getAttribute('data-build');
+        if (attr) {
+          var cleanAttr = String(attr).replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 48);
+          if (cleanAttr) base = cleanAttr;
+        }
+      }
+      if (global && global.location && global.location.search) {
+        var params = new URLSearchParams(global.location.search);
+        var rawV = params.get('v');
+        if (rawV) {
+          var cleanV = String(rawV).replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 48);
+          if (cleanV && cleanV !== base) {
+            return base + '-' + cleanV;
+          }
+        }
+      }
+    } catch (_) {}
+    return base;
+  })();
+  global.NOCTAVIA_BUILD_VERSION = BUILD_TAG;
+
+  function withVersion(url) {
+    if (!url || typeof url !== 'string') return url;
+    var sep = url.indexOf('?') === -1 ? '?' : '&';
+    return url + sep + 'v=' + BUILD_TAG;
+  }
+
   var MANIFEST_URL = './assets/manifest.json';
   var FETCH_CONCURRENCY = 12;
   var FALLBACK_SCRIPTS = [
@@ -217,9 +249,10 @@
       }
 
       ui.setProgress(0.02, '正在读取资源清单...');
-      var manifestRes = await fetch(MANIFEST_URL);
+      var manifestUrl = withVersion(MANIFEST_URL);
+      var manifestRes = await fetch(manifestUrl, { cache: 'no-cache' });
       if (!manifestRes.ok) {
-        throw new Error('Manifest HTTP ' + manifestRes.status + ' (' + MANIFEST_URL + ')');
+        throw new Error('Manifest HTTP ' + manifestRes.status + ' (' + manifestUrl + ')');
       }
       var manifest = await manifestRes.json();
 
@@ -276,12 +309,12 @@
 
       for (var s = 0; s < scripts.length; s++) {
         var modPath = scripts[s];
-        var modLabel = modPath.replace(/^.*\//, '');
+        var modLabel = modPath.replace(/\?.*$/, '').replace(/^.*\//, '');
         ui.setProgress(
           0.80 + ((s + 1) / scripts.length) * 0.20,
           '初始化引擎模块 ' + (s + 1) + '/' + scripts.length + ' · ' + modLabel
         );
-        await loadScriptSequential(modPath);
+        await loadScriptSequential(withVersion(modPath));
       }
 
       // Idempotent boot safeguard if game_app.js has not already invoked startOpenWorld()
